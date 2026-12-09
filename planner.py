@@ -234,10 +234,41 @@ def program_used(ctx: PlanContext) -> dict | None:
             "changes": ctx.plan.program_changes}
 
 
+def exercise_names(days: list[dict]) -> list[str]:
+    """Each exercise named in a plan's days, once, in the order it first appears."""
+    names = []
+    for day in days:
+        for row in (day["workout"] or {}).get("exercises", []):
+            if row["exercise"] not in names:
+                names.append(row["exercise"])
+    return names
+
+
+def saved_plan_note(plan: WeekPlan, last_saved: dict | None) -> str | None:
+    """Which exercises the new plan kept from the user's last saved plan and which it dropped
+    (memory across visits). Written by code, so it is there every time a saved plan exists."""
+    if not last_saved:
+        return None
+    new = exercise_names(plan.model_dump()["days"])
+    saved = exercise_names(last_saved["view"]["plan"]["days"])
+    kept = [name for name in new if name in saved]
+    dropped = [name for name in saved if name not in new]
+    if not kept:
+        return "This plan uses none of the exercises from your saved plan."
+    note = "Kept from your saved plan: " + ", ".join(kept) + "."
+    if dropped:
+        note += " Not kept: " + ", ".join(dropped) + "."
+    return note
+
+
 def page_view(ctx: PlanContext) -> dict:
     """Everything the page shows about a checked plan. The same view is what a save stores."""
+    shown = plan_for_page(ctx.plan)
+    note = saved_plan_note(ctx.plan, ctx.last_saved)
+    if note:
+        shown["notes"].insert(0, note)  # first, so a returning user sees what carried over
     return {
-        "plan": plan_for_page(ctx.plan),
+        "plan": shown,
         "must_fix": ctx.must_fix,
         "warnings": ctx.warnings,
         "critic_note": ctx.critic_note,

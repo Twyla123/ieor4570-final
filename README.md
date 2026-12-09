@@ -1,19 +1,19 @@
 # Exercise Planner
 
-A weekly weight-training plan that fits around the rest of your week. You say where you lift, how many days and how long, what else you do (tennis, running, yoga...), what equipment you have, your goal and anything that hurts. A planner agent writes the week, a critic checks it with code and a second model and sends it back until it passes, and nothing is saved until you click Save. Plans are saved to your account, and your next plan builds on the last one.
+A weekly weight-training plan that fits around the rest of your week. You say where you lift, how many days and how long, what else you do (tennis, running, yoga...), what equipment you have (you can also upload photos and Gemini marks what it spots), your goal and anything that hurts. A planner agent writes the week, a critic checks it with code and a second model and sends it back until it passes, at most twice, and nothing is saved until you click Save. Plans are saved to your account, and your next plan builds on the last one.
 
 **Live site:** https://ieor4570-final-770026520963.us-east1.run.app (sign in with a Columbia Google account)
 
 ## Tasks for the grader
 
-Do them in order. A plan takes about 20 to 40 seconds to make.
+Do them in order. A plan takes about 15 to 40 seconds to make.
 
 ### 1. A plan that works around tennis and a sore lower back
 
 1. Open the site and click **Start**.
 2. Click **Gym only**, then **Next: your week**.
 3. Slide the gym days to **3**. Under "How long can each workout be?", click **45 min**. Under "What else do you do in a usual week?", click **Tennis** and slide it to **1**. Click **Next: your equipment**.
-4. Click **Dumbbells**, **Barbell and plates**, **Flat bench**, **Lat pulldown machine** and **Leg press**. Click **Next: about you**.
+4. Optional: click **Upload photos** and add a photo of a gym. Gemini marks the equipment it spots with "In your photo" (or "Maybe in your photo" when it is not sure); nothing is selected for you, and the photo is not kept. Then click **Dumbbells**, **Barbell and plates**, **Flat bench**, **Lat pulldown machine** and **Leg press**. Click **Next: about you**.
 5. Click **Build muscle** and **Lift occasionally**. Click **Next: pain or injury**.
 6. Click **Lower back** and type `my lower back aches after deadlifts`. Click **Make my plan**.
 
@@ -39,7 +39,7 @@ Do them in order. A plan takes about 20 to 40 seconds to make.
 
 | Concept | Where it lives |
 |---|---|
-| Structured output | `plan.py`: the planner returns a `WeekPlan` and the critic a `Verdict`, both typed models |
+| Structured output | `plan.py`: the planner returns a `WeekPlan` and the critic a `Verdict`; `photos.py`: the photo reader returns `Spotted`; all typed models |
 | Dynamic instructions | `planner.py`, `planner_instructions`: each run adds the user's answers and their last saved plan to the planner's instructions |
 | RunContext / State | `plan.py`, `PlanContext`: the answers, the current draft, the check results and the guides and programs read travel through the run, and the tools read them |
 | Human-in-the-loop approval | `planner.py`, `save_plan` (`needs_approval=True`): the run pauses before saving; `app.py`, `/api/decision`, resumes it only when the user clicks Save |
@@ -52,8 +52,9 @@ Do them in order. A plan takes about 20 to 40 seconds to make.
 
 | File | What it does |
 |---|---|
-| `app.py` | The web server: serves the page; makes, changes and saves plans; lists and deletes saved plans |
+| `app.py` | The web server: serves the page; makes, changes and saves plans; reads photos of a place; lists and deletes saved plans |
 | `planner.py` | The planner and critic agents, the check-and-revise loop, and the save step that waits for approval |
+| `photos.py` | Photo reading: Gemini says which equipment from the page's list it sees in the user's photos of a place |
 | `checks.py` | The code checks on each draft: exercises from the guide, equipment at each place, days and places, activity days, time, repeats, start weights, and leg days near leg-heavy sports |
 | `plan.py` | The shapes of the answers, the plan and the run's state |
 | `tools.py` | The planner's tools: list and read the guides; find the Liftosaur programs that fit the user and read one |

@@ -307,6 +307,14 @@
       place-items: center; background: var(--teal); color: #fff; font-size: 14px;
     }
     .equipment-card[aria-pressed="true"] .check { display: grid; }
+    /* A tag on a card Gemini spotted in the user's photos. It marks the card; it does not select it. */
+    .equipment-card .spotted {
+      position: absolute; top: 8px; left: 8px;
+      padding: 2px 8px; border-radius: 999px;
+      background: #fff; border: 1.5px solid var(--teal); color: var(--teal);
+      font-size: 12px; font-weight: 600;
+    }
+    .equipment-card .spotted.maybe { border-style: dashed; border-color: var(--muted-text); color: var(--muted-text); }
 
     .photo-previews { display: flex; flex-wrap: wrap; gap: 8px; margin: -12px 0 4px; }
     .photo-previews img { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border); }
@@ -639,11 +647,10 @@
       <button class="place-button" id="bodyweight-only" type="button" aria-pressed="false">I'll use bodyweight only</button>
     </div>
 
-    <!-- Hidden: the app does not read photos. -->
-    <div class="offer" hidden>
+    <div class="offer">
       <div>
         <strong>Have photos of the place?</strong>
-        <p>Upload them and Gemini marks the equipment it spots. You still click to select.</p>
+        <p>Upload up to 6 and Gemini marks the equipment it spots. You still click to select.</p>
       </div>
       <button class="secondary" id="upload-photos" type="button">Upload photos</button>
       <input id="photo-input" type="file" accept="image/*" multiple hidden>
@@ -946,6 +953,13 @@ const MAX_ANSWER_LENGTH = 300;
 // Setting: how many equipment names the step 6 summary lists before saying "and N more".
 const EQUIPMENT_NAMES_IN_SUMMARY = 4;
 
+// Settings for photos: how many each place can have; the longer side, in pixels, of the smaller copy sent to
+// the server (a phone photo is several times larger); and the most characters one copy may have (the server
+// takes at most 1,000,000).
+const MAX_PHOTOS_PER_PLACE = 6;
+const MAX_PHOTO_SIDE = 1024;
+const MAX_COPY_CHARACTERS = 900_000;
+
 // The line shown in step 6 while the server writes a plan and checks it.
 const WAITING_TEXT = "Writing your plan. A second AI checks it before you see it. This takes about 15 to 40 seconds.";
 
@@ -993,8 +1007,19 @@ let draftWeek = null;
 // The place whose equipment list is on screen in step 3.
 let shownPlace = null;
 
-// Photos the user added for each place: their file names and a link the page can show.
+// Photos the user added for each place: the file name, the link the preview shows (the smaller copy once it
+// is made) and, until then, the file itself.
 const photosForPlace = { Gym: [], Home: [] };
+
+// For each place: what Gemini spotted in its photos, how many photos it is still reading, the last problem
+// reading them, and how many photos were left out by the limit the last time some were added.
+const spottedForPlace = { Gym: { sure: [], notSure: [] }, Home: { sure: [], notSure: [] } };
+const photosBeingRead = { Gym: 0, Home: 0 };
+const photoProblem = { Gym: "", Home: "" };
+const photosLeftOut = { Gym: 0, Home: 0 };
+
+// Goes up when a place's answers are cleared, so a late reply about its old photos is ignored.
+const photoRound = { Gym: 0, Home: 0 };
 
 // The run id of the plan on screen. The server needs it to save that plan or change it.
 let runId = null;
@@ -1244,7 +1269,12 @@ function forgetPlace(place) {
   answers.daysAtPlace[place] = 0;
   answers.equipment[place] = [];
   answers.bodyweightOnly[place] = false;
-  photosForPlace[place] = [];
+  removePhotos(place, photosForPlace[place]);
+  spottedForPlace[place] = { sure: [], notSure: [] };
+  photosBeingRead[place] = 0;
+  photoProblem[place] = "";
+  photosLeftOut[place] = 0;
+  photoRound[place] += 1;
   for (const day of DAYS) {
     if (answers.week[day].place === place) {
       answers.week[day].place = null;
@@ -1893,7 +1923,9 @@ function makeEquipmentCard(item) {
   check.className = "check";
   check.setAttribute("aria-hidden", "true");
   check.textContent = "✓";
+  card.dataset.name = item.name;
   card.append(photo, name, check);
+  showSpottedTag(card);
 
   setPressed(card, answers.equipment[shownPlace].includes(item.name));
   card.addEventListener("click", () => {
@@ -1909,17 +1941,179 @@ function makeEquipmentCard(item) {
   return card;
 }
 
-// Keep the photos the user picked for the place on screen. Nothing reads them until Gemini is connected.
+// Put the photo tag on a card, or take it off: "In your photo", "Maybe in your photo" or nothing,
+// by what Gemini spotted in the photos of the place on screen.
+function showSpottedTag(card) {
+  card.querySelector(".spotted")?.remove();
+  const spotted = spottedForPlace[shownPlace];
+  const isSure = spotted.sure.includes(card.dataset.name);
+  if (!isSure && !spotted.notSure.includes(card.dataset.name)) {
+    return;
+  }
+  const tag = document.createElement("span");
+  tag.className = isSure ? "spotted" : "spotted maybe";
+  tag.textContent = isSure ? "In your photo" : "Maybe in your photo";
+  card.appendChild(tag);
+}
+
+// Keep the photos the user picked for the place on screen, up to MAX_PHOTOS_PER_PLACE, and send them to Gemini.
 function addPhotos(event) {
   const input = event.target;
-  for (const file of input.files) {
-    photosForPlace[shownPlace].push({ name: file.name, url: URL.createObjectURL(file) });
-  }
+  const place = shownPlace;
+  const picked = [...input.files];
   input.value = "";            // so the same photo can be picked again
+  const files = picked.slice(0, MAX_PHOTOS_PER_PLACE - photosForPlace[place].length);
+  photosLeftOut[place] = picked.length - files.length;
+  photoProblem[place] = "";    // a new try starts without the last problem
+  const added = files.map((file) => ({ file, name: file.name, url: URL.createObjectURL(file) }));
+  photosForPlace[place].push(...added);
+  if (added.length > 0) {
+    readPhotos(place, added);
+  }
   renderPhotoPreviews();
 }
 
-// Show small copies of the photos added for the place on screen, with a line on what happens to them.
+// Make a smaller copy of each photo, one at a time so only one full-size photo is open at once, then ask
+// Gemini what equipment it sees and mark those cards. Photos that cannot be opened, or that Gemini could
+// not read, are taken off the list so they can be added again. A reply that comes after the place's
+// answers were cleared is ignored.
+async function readPhotos(place, added) {
+  const round = photoRound[place];
+  photosBeingRead[place] += added.length;
+  const unopened = [];
+  for (const photo of added) {
+    try {
+      await useSmallerCopy(photo);
+    } catch {
+      unopened.push(photo);
+    }
+  }
+  const opened = added.filter((photo) => !unopened.includes(photo));
+  let reply = null;
+  let failure = "";
+  if (opened.length > 0 && round === photoRound[place]) {
+    try {
+      reply = await askGeminiAboutPhotos(opened.map((photo) => photo.url));
+    } catch (error) {
+      failure = readFailure(opened, error);
+    }
+  }
+  if (round !== photoRound[place]) {
+    return;
+  }
+  photosBeingRead[place] -= added.length;
+  removePhotos(place, reply ? unopened : added);
+  if (reply) {
+    addSpotted(place, reply.sure, reply.not_sure);
+  }
+  // Problems from earlier photos stay on screen until the user adds photos again.
+  photoProblem[place] = [photoProblem[place], unopenedProblem(unopened), failure].filter((text) => text).join(" ");
+  if (place === shownPlace) {
+    // Change the tags on the cards already on screen, so keyboard focus stays where it is.
+    document.querySelectorAll("#equipment-groups .equipment-card").forEach(showSpottedTag);
+  }
+  renderPhotoPreviews();
+}
+
+// Replace a photo's full-size original with a smaller copy, which is what the server reads and what the
+// preview shows, and let go of the original. A preview on screen switches to the copy first, so it never
+// shows a link that was let go.
+async function useSmallerCopy(photo) {
+  const copy = await shrinkPhoto(photo.file);
+  for (const preview of document.querySelectorAll("#photo-previews img")) {
+    if (preview.src === photo.url) {
+      preview.src = copy;
+    }
+  }
+  URL.revokeObjectURL(photo.url);
+  photo.url = copy;
+  delete photo.file;
+}
+
+// A smaller copy of a photo as a JPEG data URL, at most MAX_PHOTO_SIDE pixels on its longer side. A very
+// detailed photo is saved at a lower quality, step by step, until the copy fits in MAX_COPY_CHARACTERS.
+async function shrinkPhoto(file) {
+  const image = await createImageBitmap(file);
+  try {
+    const scale = Math.min(1, MAX_PHOTO_SIDE / Math.max(image.width, image.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(image.width * scale);
+    canvas.height = Math.round(image.height * scale);
+    canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+    let copy = "";
+    for (const quality of [0.85, 0.7, 0.5, 0.3]) {
+      copy = canvas.toDataURL("image/jpeg", quality);
+      if (copy.length <= MAX_COPY_CHARACTERS) {
+        break;
+      }
+    }
+    return copy;
+  } finally {
+    image.close();
+  }
+}
+
+// Send the smaller copies, with the names on the equipment list, and return the server's reply.
+async function askGeminiAboutPhotos(photos) {
+  const names = EQUIPMENT_GROUPS.flatMap(({ items }) => items.map((item) => item.name));
+  const response = await fetch("/api/photos", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ photos, names }),
+  });
+  if (!response.ok) {
+    throw new Error(`The server answered with error ${response.status}.`);
+  }
+  const reply = await response.json();
+  if (reply.status !== "ok") {
+    throw new Error(reply.message || "Something went wrong.");
+  }
+  return reply;
+}
+
+// Take photos off a place's list and let go of any full-size originals among them.
+function removePhotos(place, photos) {
+  for (const photo of photos) {
+    URL.revokeObjectURL(photo.url);   // does nothing for a photo already replaced by its smaller copy
+  }
+  photosForPlace[place] = photosForPlace[place].filter((photo) => !photos.includes(photo));
+}
+
+// The message for photos the browser could not open, or "" when there are none.
+function unopenedProblem(unopened) {
+  if (unopened.length === 0) {
+    return "";
+  }
+  const names = joinWords(unopened.map((photo) => photo.name));
+  return `Could not open ${names} as a photo, so ${unopened.length === 1 ? "it was" : "they were"} left out.`;
+}
+
+// The message for photos Gemini could not read.
+function readFailure(photos, error) {
+  // fetch throws a TypeError when the server cannot be reached at all.
+  const detail = error instanceof TypeError ? "Could not reach the server." : error.message;
+  const names = joinWords(photos.map((photo) => photo.name));
+  return `Gemini could not read ${names}, so ${photos.length === 1 ? "it was" : "they were"} left out. ${detail} `
+    + "Try again, or click the equipment yourself.";
+}
+
+// Add what Gemini spotted to the place's marks. An item it is sure of in any photo is not also a "maybe".
+function addSpotted(place, sure, notSure) {
+  const spotted = spottedForPlace[place];
+  for (const name of sure) {
+    if (!spotted.sure.includes(name)) {
+      spotted.sure.push(name);
+    }
+  }
+  for (const name of notSure) {
+    if (!spotted.notSure.includes(name)) {
+      spotted.notSure.push(name);
+    }
+  }
+  spotted.notSure = spotted.notSure.filter((name) => !spotted.sure.includes(name));
+}
+
+// Show small copies of the photos added for the place on screen, with a line on what Gemini made of them.
 function renderPhotoPreviews() {
   const photos = photosForPlace[shownPlace];
   const box = document.getElementById("photo-previews");
@@ -1931,9 +2125,41 @@ function renderPhotoPreviews() {
     box.appendChild(preview);
   }
   box.hidden = photos.length === 0;
-  document.getElementById("photo-status").textContent = photos.length === 0
-    ? ""
-    : `${countWithWord(photos.length, "photo")} added ${PLACE_PHRASES[shownPlace]}. Gemini is not connected yet, so nothing is marked from them.`;
+  document.getElementById("photo-status").textContent = photoStatus(shownPlace);
+}
+
+// The line under the photos: that Gemini is reading them, or what it spotted; then any problem, and any
+// photos left out by the limit.
+function photoStatus(place) {
+  const lines = [];
+  if (photosBeingRead[place] > 0) {
+    lines.push(`Gemini is reading ${countWithWord(photosBeingRead[place], "photo")}…`);
+  } else if (photosForPlace[place].length > 0) {
+    lines.push(spottedSummary(place));
+  }
+  lines.push(photoProblem[place]);
+  if (photosLeftOut[place] > 0) {
+    lines.push(`${countWithWord(photosLeftOut[place], "photo")} left out: each place can have up to ${MAX_PHOTOS_PER_PLACE}.`);
+  }
+  return lines.filter((line) => line).join(" ");
+}
+
+// What Gemini spotted in the place's photos, in one sentence.
+function spottedSummary(place) {
+  const { sure, notSure } = spottedForPlace[place];
+  const count = photosForPlace[place].length;
+  const where = `in your ${count === 1 ? "photo" : `${count} photos`} ${PLACE_PHRASES[place]}`;
+  if (sure.length === 0 && notSure.length === 0) {
+    return `Gemini spotted none of the listed equipment ${where}. Click what you can use.`;
+  }
+  const found = [];
+  if (sure.length > 0) {
+    found.push(`spotted ${countWithWord(sure.length, "item")} (marked "In your photo")`);
+  }
+  if (notSure.length > 0) {
+    found.push(`is not sure of ${countWithWord(notSure.length, "item")} (marked "Maybe in your photo")`);
+  }
+  return `Gemini ${found.join(" and ")} ${where}. Nothing is selected for you: click what you can use.`;
 }
 
 // The credits under the lists: for each photo, its page on Wikimedia Commons, its author and its license.

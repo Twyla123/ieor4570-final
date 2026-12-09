@@ -2,6 +2,7 @@
 
 POST /api/plan      the page's answers in; a checked plan out, waiting for the user's decision
 POST /api/decision  "save" approves the waiting save step; a typed change makes the planner rewrite
+POST /api/photos    photos of a place in; the listed equipment Gemini spots in them out
 GET /api/me         who is signed in
 GET /api/plans      the signed-in user's saved plans, newest first
 DELETE /api/plans   delete them
@@ -13,20 +14,24 @@ import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Annotated
 
 import uvicorn
 from agents import RunResult
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 import accounts
+import photos
 import planner
 from plan import Answers, PlanContext
 
 # Settings
 PENDING_MINUTES = 60  # how long a plan waits for the user's decision before it is forgotten
 FIRST_REQUEST = "Write my plan for this week."
+MAX_PHOTOS = 6  # photos read in one request; the page allows this many for each place
+MAX_PHOTO_CHARACTERS = 1_000_000  # one photo as a data URL; the page's 1024-pixel copy fits well under this
 
 app = FastAPI()
 
@@ -52,6 +57,11 @@ class DecisionRequest(BaseModel):
     run_id: str
     save: bool  # true for "Save this plan", false for a typed change
     change: str = ""
+
+
+class PhotosRequest(BaseModel):
+    photos: list[Annotated[str, Field(max_length=MAX_PHOTO_CHARACTERS)]] = Field(min_length=1, max_length=MAX_PHOTOS)
+    names: list[str] = Field(min_length=1, max_length=60)  # the equipment list on the page
 
 
 # ---------- Helpers ----------
@@ -165,6 +175,17 @@ async def decide(body: DecisionRequest, request: Request):
         return error_reply(error)
     return plan_reply(body.run_id, entry)
 
+
+@app.post("/api/photos")
+async def read_photos(body: PhotosRequest):
+    """Which listed equipment Gemini spots in photos of a place. The photos are not kept."""
+    if not all(photo.startswith("data:image/") for photo in body.photos):
+        return {"status": "error", "message": "Only photos can be read."}
+    try:
+        spotted = await photos.spot_equipment(body.photos, body.names)
+    except Exception as error:
+        return error_reply(error)
+    return {"status": "ok", **spotted.model_dump()}
 
 
 if __name__ == "__main__":
