@@ -1,0 +1,160 @@
+"""The web server: shows the page, runs the planner and the critic, and saves a plan after approval.
+
+POST /api/plan      the page's answers in; a checked plan out, waiting for the user's decision
+POST /api/decision  "save" approves the waiting save step; a typed change makes the planner rewrite
+GET /api/me         who is signed in
+GET /api/plans      the signed-in user's saved plans, newest first
+DELETE /api/plans   delete them
+"""
+
+# ---------- Setup ----------
+import os
+import time
+import uuid
+from dataclasses import dataclass
+from pathlib import Path
+
+import uvicorn
+from agents import RunResult
+from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+
+import accounts
+import planner
+from plan import Answers, PlanContext
+
+# Settings
+PENDING_MINUTES = 60  # how long a plan waits for the user's decision before it is forgotten
+FIRST_REQUEST = "Write my plan for this week."
+
+app = FastAPI()
+
+
+@dataclass
+class Pending:
+    """A checked plan waiting for the user: the run context and the paused save step."""
+
+    ctx: PlanContext
+    paused: RunResult | None  # None when code checks still fail, so there is nothing to approve
+    created: float
+
+
+# Plans waiting for a decision, by run id. They live in this server's memory, so Cloud Run runs one instance.
+pending: dict[str, Pending] = {}
+
+
+class PlanRequest(BaseModel):
+    answers: Answers
+
+
+class DecisionRequest(BaseModel):
+    run_id: str
+    save: bool  # true for "Save this plan", false for a typed change
+    change: str = ""
+
+
+# ---------- Helpers ----------
+
+
+def forget_old_plans() -> None:
+    """Drop plans that waited longer than PENDING_MINUTES."""
+    cutoff = time.time() - PENDING_MINUTES * 60
+    for run_id in [rid for rid, entry in pending.items() if entry.created < cutoff]:
+        del pending[run_id]
+
+
+async def check_and_pause(ctx: PlanContext) -> RunResult | None:
+    """Pause at the save step when nothing must be fixed; otherwise there is nothing to approve yet."""
+    if ctx.must_fix:
+        return None
+    return await planner.ask_to_save(ctx)
+
+
+def plan_reply(run_id: str, entry: Pending) -> dict:
+    """What the page needs to show a checked plan and the user's choices."""
+    status = "awaiting_approval" if entry.paused else "needs_changes"
+    return {"status": status, "run_id": run_id, **planner.page_view(entry.ctx)}
+
+
+def last_saved_or_none(user_id: str) -> dict | None:
+    """The user's last saved plan; None when there is none or the database cannot be read, so planning goes on."""
+    try:
+        return accounts.last_saved_plan(user_id)
+    except Exception as error:
+        print(f"Could not read the last saved plan: {type(error).__name__}: {error}")
+        return None
+
+
+def error_reply(error: Exception) -> dict:
+    """Show a failed model call on the page instead of a server error."""
+    return {"status": "error", "message": f"{type(error).__name__}: {str(error)[:300]}"}
+
+
+# ---------- Routes ----------
+
+
+@app.get("/")
+def index():
+    return FileResponse(Path(__file__).parent / "index.html")
+
+
+@app.get("/api/me")
+def who_is_signed_in(request: Request):
+    user = accounts.current_user(request)
+    return {"email": user["email"], "signed_in": accounts.ON_CLOUD_RUN}
+
+
+@app.get("/api/plans")
+def list_saved_plans(request: Request):
+    user = accounts.current_user(request)
+    return {"plans": accounts.saved_plans(user["id"])}
+
+
+@app.delete("/api/plans")
+def delete_saved_plans(request: Request):
+    user = accounts.current_user(request)
+    return {"deleted": accounts.delete_saved_plans(user["id"])}
+
+
+@app.post("/api/plan")
+async def make_plan(body: PlanRequest, request: Request):
+    forget_old_plans()
+    user = accounts.current_user(request)
+    ctx = PlanContext(answers=body.answers, user_id=user["id"], last_saved=last_saved_or_none(user["id"]))
+    try:
+        await planner.write_and_check(ctx, FIRST_REQUEST)
+        paused = await check_and_pause(ctx)
+    except Exception as error:
+        return error_reply(error)
+    run_id = str(uuid.uuid4())
+    pending[run_id] = Pending(ctx=ctx, paused=paused, created=time.time())
+    return plan_reply(run_id, pending[run_id])
+
+
+@app.post("/api/decision")
+async def decide(body: DecisionRequest, request: Request):
+    user = accounts.current_user(request)
+    entry = pending.get(body.run_id)
+    if entry is None or entry.ctx.user_id != user["id"]:  # a plan can be decided only by the user who asked for it
+        return {"status": "expired", "message": "This plan is no longer waiting. Make a new plan."}
+    try:
+        if body.save:
+            if entry.paused is None:
+                return {"status": "needs_changes", "message": "This plan still fails a check. Ask for a change first."}
+            saved = await planner.save_after_approval(entry.ctx, entry.paused)
+            del pending[body.run_id]
+            return {"status": "saved" if saved else "not_saved"}
+        entry.ctx.revisions = 0
+        await planner.write_and_check(entry.ctx, planner.change_request(entry.ctx, body.change.strip()))
+        entry.paused = await check_and_pause(entry.ctx)
+    except Exception as error:
+        return error_reply(error)
+    return plan_reply(body.run_id, entry)
+
+
+if __name__ == "__main__":
+    # Cloud Run sets K_SERVICE and PORT, and needs 0.0.0.0. Anywhere else the server answers only this computer.
+    on_cloud_run = "K_SERVICE" in os.environ
+    port = int(os.environ.get("PORT", 8000))
+    uvicorn.run(app, host="0.0.0.0" if on_cloud_run else "127.0.0.1", port=port)

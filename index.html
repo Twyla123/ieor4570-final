@@ -1,0 +1,2783 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Exercise Planner</title>
+  <style>
+    /* ---------- Colors and sizes used across the page ---------- */
+    :root {
+      --page-background: #f7f8f5;
+      --card-background: #ffffff;
+      --text: #18201e;
+      --muted-text: #66706d;
+      --border: #dce3e0;
+      --track: #e4e9e7;            /* the empty part of a slider */
+      --teal: #087f70;             /* weight training, gym and home, main buttons */
+      --teal-dark: #066a5d;        /* a main button under the mouse */
+      --teal-soft: #e7f4f1;        /* light teal: summary boxes and badges */
+      --purple: #7557c5;           /* other activities */
+      --purple-soft: #f0ebfa;      /* light purple: a selected activity */
+      --warning: #b42318;          /* a limit was reached, or something is missing */
+      --amber: #dc6803;            /* a warning about the plan, for example leg work the day before tennis */
+      --focus-ring: #066a5d;        /* solid dark teal for keyboard focus */
+      --card-corner: 16px;
+      --button-corner: 10px;
+      --shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 8px 24px rgba(16, 24, 40, 0.06);
+    }
+
+    * { box-sizing: border-box; }
+
+    /* Anything marked hidden stays hidden, whatever its other styles say. */
+    [hidden] { display: none !important; }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 16px;
+      line-height: 1.5;
+      background: var(--page-background);
+      color: var(--text);
+    }
+
+    main { max-width: 760px; margin: 0 auto; padding: 40px 20px 72px; }
+
+    .visually-hidden {
+      position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+      overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+    }
+
+    /* ---------- Header: icon, title and one line on what the app does ---------- */
+    .page-header { display: flex; align-items: center; gap: 16px; }
+    .logo {
+      flex: none; display: grid; place-items: center;
+      width: 52px; height: 52px; border-radius: 14px;
+      background: var(--teal); color: #fff;
+    }
+    .page-header h1 { margin: 0; font-size: 30px; line-height: 1.2; }
+    .page-header p { margin: 4px 0 0; color: var(--muted-text); }
+
+    /* ---------- Progress: the five steps, with the current one marked ---------- */
+    .progress { display: flex; align-items: center; gap: 10px; margin: 32px 0 16px; padding: 0; list-style: none; }
+    .progress li {
+      flex: 1; display: flex; align-items: center; gap: 8px;
+      font-size: 14px; font-weight: 600; color: var(--muted-text); white-space: nowrap;
+    }
+    .progress li:last-child { flex: none; }
+    .progress li::after { content: ""; flex: 1; height: 2px; border-radius: 2px; background: var(--border); }
+    .progress li:last-child::after { display: none; }
+    .progress .dot {
+      flex: none; display: grid; place-items: center;
+      width: 28px; height: 28px; border-radius: 50%;
+      border: 2px solid var(--border); background: #fff; font-size: 13px;
+    }
+    .progress li.done { color: var(--teal); }
+    .progress li.done .dot { background: var(--teal); border-color: var(--teal); color: #fff; }
+    .progress li.done::after { background: var(--teal); }
+    .progress li[aria-current="step"] { color: var(--text); }
+    .progress li[aria-current="step"] .dot {
+      border-color: var(--teal); color: var(--teal); box-shadow: 0 0 0 4px var(--teal-soft);
+    }
+
+    /* ---------- Cards: one for each step ---------- */
+    .card {
+      background: var(--card-background);
+      border: 1px solid var(--border);
+      border-radius: var(--card-corner);
+      box-shadow: var(--shadow);
+      padding: 32px;
+    }
+    .card h2 { margin: 0 0 4px; font-size: 22px; line-height: 1.3; }
+    .card h2:focus { outline: none; }
+    .hint { margin: 0 0 24px; font-size: 15px; color: var(--muted-text); }
+    .signed-in { margin: 4px 0 0; font-size: 13px; color: var(--muted-text); }
+    .saved-bar { margin: 0 0 24px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+    /* The welcome has no progress line above it, so it keeps the same gap under the header. */
+    .welcome { margin-top: 32px; }
+
+    /* A new step or the weekly planner slides in gently. */
+    @keyframes appear {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: none; }
+    }
+    .step:not([hidden]), .subpage:not([hidden]) { animation: appear 0.25s ease-out; }
+    @media (prefers-reduced-motion: reduce) {
+      .step:not([hidden]), .subpage:not([hidden]) { animation: none; }
+    }
+
+    /* ---------- Buttons ---------- */
+    .icon { font-size: 18px; line-height: 1; }
+    /* Buttons without a picture, such as the pain places, leave no gap where it would be. */
+    .icon:empty { display: none; }
+    .check { display: none; font-weight: 700; }
+
+    .primary, .secondary {
+      min-height: 44px; padding: 10px 22px;
+      border-radius: var(--button-corner);
+      font: inherit; font-size: 16px; font-weight: 600; cursor: pointer;
+      transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+    }
+    .primary { background: var(--teal); border: 1.5px solid var(--teal); color: #fff; }
+    .primary:hover:not(:disabled) { background: var(--teal-dark); border-color: var(--teal-dark); }
+    .primary:disabled { background: #a9c9c3; border-color: #a9c9c3; cursor: not-allowed; }
+    .secondary { background: #fff; border: 1.5px solid var(--border); color: var(--text); }
+    .secondary:hover { border-color: var(--teal); color: var(--teal); }
+    .link-button {
+      min-height: 44px; padding: 10px 4px;
+      background: none; border: none; cursor: pointer;
+      font: inherit; font-size: 15px; color: var(--muted-text); text-decoration: underline;
+    }
+    .link-button:hover { color: var(--warning); }
+
+    button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible {
+      outline: 3px solid var(--focus-ring);
+      outline-offset: 2px;
+    }
+
+    .buttons { display: flex; justify-content: space-between; gap: 12px; margin-top: 28px; }
+    .buttons.end { justify-content: flex-end; }
+    .next-hint { margin: 16px 0 0; font-size: 14px; color: var(--warning); text-align: right; }
+    .next-hint:empty { display: none; }
+
+    /* ---------- Round buttons: activities, and the one-choice answers ---------- */
+    .chips { display: flex; flex-wrap: wrap; gap: 10px; }
+    .chip {
+      display: inline-flex; align-items: center; gap: 8px;
+      min-height: 44px; padding: 8px 16px;
+      border: 1.5px solid var(--border); border-radius: 999px;
+      background: #fff; color: var(--text);
+      font: inherit; font-size: 15px; cursor: pointer;
+      transition: border-color 0.15s, background-color 0.15s;
+    }
+    .chip:hover { border-color: var(--purple); }
+    .chip[aria-pressed="true"] {
+      background: var(--purple-soft); border-color: var(--purple);
+      color: var(--purple); font-weight: 600;
+    }
+    .chip[aria-pressed="true"] .check { display: inline; }
+
+    .add-activity { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
+    .add-activity input { flex: 1 1 220px; }
+
+    /* Text boxes: your own activity, the optional answers, and a change to the plan. */
+    .add-activity input, .field input, .field textarea, .change-form input {
+      min-height: 44px; padding: 10px 14px;
+      border: 1.5px solid var(--border); border-radius: var(--button-corner);
+      background: #fff; font: inherit; font-size: 15px; font-weight: 400; color: var(--text);
+    }
+
+    /* ---------- Step 2: sliders ---------- */
+    fieldset { min-width: 0; margin: 0 0 24px; padding: 0; border: 0; }
+    legend {
+      margin-bottom: 12px; padding: 0;
+      font-size: 13px; font-weight: 700; letter-spacing: 0.06em;
+      text-transform: uppercase; color: var(--muted-text);
+    }
+
+    .slider-row { padding: 16px 18px 10px; border: 1px solid var(--border); border-radius: 12px; background: #fff; }
+    .slider-row + .slider-row { margin-top: 10px; }
+    /* The sliders of the chosen activities sit under the activity buttons. */
+    .activity-sliders:not(:empty) { margin-top: 16px; }
+    .weights-row { --row-color: var(--teal); --row-soft: var(--teal-soft); }
+    .activity-row { --row-color: var(--purple); --row-soft: var(--purple-soft); }
+
+    .slider-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+    .slider-top label { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+    .badge {
+      flex: none; min-width: 76px; padding: 4px 12px; border-radius: 999px;
+      text-align: center; font-size: 14px; font-weight: 700;
+      background: var(--row-soft); color: var(--row-color);
+    }
+    .badge.is-zero { background: #f0f2f1; color: var(--muted-text); }
+
+    /* The slider itself: a filled track up to the handle. --fill is set by the script. */
+    input[type="range"] {
+      --fill: 0%;
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%; height: 28px; margin: 0;
+      background: transparent; cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 8px; border-radius: 999px;
+      background: linear-gradient(to right, var(--row-color) var(--fill), var(--track) var(--fill));
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      box-sizing: border-box;
+      width: 24px; height: 24px; margin-top: -8px;
+      border: 3px solid var(--row-color); border-radius: 50%; background: #fff;
+      box-shadow: 0 1px 4px rgba(16, 24, 40, 0.2);
+    }
+    input[type="range"]:not(:disabled):hover::-webkit-slider-thumb { box-shadow: 0 0 0 6px var(--row-soft); }
+    input[type="range"]::-moz-range-track { height: 8px; border-radius: 999px; background: var(--track); }
+    input[type="range"]::-moz-range-progress { height: 8px; border-radius: 999px; background: var(--row-color); }
+    input[type="range"]::-moz-range-thumb {
+      box-sizing: border-box;
+      width: 24px; height: 24px;
+      border: 3px solid var(--row-color); border-radius: 50%; background: #fff;
+      box-shadow: 0 1px 4px rgba(16, 24, 40, 0.2);
+    }
+    input[type="range"]:not(:disabled):hover::-moz-range-thumb { box-shadow: 0 0 0 6px var(--row-soft); }
+    input[type="range"]:focus-visible { outline-offset: 4px; border-radius: 999px; }
+    input[type="range"]:disabled { cursor: not-allowed; opacity: 0.55; }
+
+    /* The numbers 0 to 7 under each slider, each centred under its handle position. */
+    .ticks { display: flex; justify-content: space-between; padding: 0 12px; font-size: 12px; color: var(--muted-text); }
+    .ticks span { width: 0; display: flex; justify-content: center; }
+
+    .note { margin: 10px 2px 0; font-size: 14px; color: var(--muted-text); }
+    .note.warning { color: var(--warning); font-weight: 600; }
+
+    /* An offer box: opening the weekly planner, using bodyweight only, or uploading photos of a place */
+    .offer {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px;
+      margin: 0 0 24px; padding: 18px 20px;
+      border: 1.5px dashed #c8d2ce; border-radius: 12px;
+    }
+    /* The text takes the free space; in a narrow window the button moves under it. */
+    .offer > div { flex: 1 1 260px; }
+    .offer p { margin: 2px 0 0; font-size: 14px; color: var(--muted-text); }
+    .offer button { flex: none; justify-content: center; }
+
+    /* The banner shown when a saved weekly plan gives the numbers */
+    .plan-banner {
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px;
+      margin-bottom: 24px; padding: 14px 18px;
+      background: var(--teal-soft); border: 1px solid #bfe3dc; border-radius: 12px;
+    }
+    .plan-banner p { margin: 0; font-weight: 600; }
+    .banner-buttons { display: flex; align-items: center; gap: 8px; }
+
+    /* ---------- The summary box: the answers in plain sentences ---------- */
+    .summary { padding: 18px 20px; background: var(--teal-soft); border-radius: 12px; }
+    .summary h3 { margin: 0 0 8px; font-size: 15px; }
+    .summary ul { margin: 0; padding-left: 20px; }
+    .summary li + li { margin-top: 4px; }
+
+    /* ---------- The weekly planner: one row for each day ---------- */
+    .week { display: flex; flex-direction: column; gap: 10px; margin-bottom: 24px; }
+    .day-row {
+      display: grid; grid-template-columns: 72px 1fr; gap: 16px; align-items: start;
+      padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: #fff;
+    }
+    .day-row.is-rest { background: #fafbfa; }
+    .day-name { padding-top: 8px; font-weight: 700; }
+    .rest-tag { display: none; font-size: 12px; font-weight: 600; color: var(--muted-text); }
+    .day-row.is-rest .rest-tag { display: block; }
+    .day-choices { display: flex; flex-direction: column; gap: 10px; }
+    .choice-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .choice-label { width: 64px; font-size: 13px; color: var(--muted-text); }
+    .place-button {
+      display: inline-flex; align-items: center; gap: 6px;
+      min-height: 40px; padding: 6px 14px;
+      border: 1.5px solid var(--border); border-radius: var(--button-corner);
+      background: #fff; color: var(--text);
+      font: inherit; font-size: 15px; cursor: pointer;
+    }
+    .place-button:hover { border-color: var(--teal); }
+    .place-button[aria-pressed="true"] {
+      background: var(--teal); border-color: var(--teal); color: #fff; font-weight: 600;
+    }
+    .day-row .chip { min-height: 40px; padding: 6px 14px; font-size: 14px; }
+    .none-yet { font-size: 14px; color: var(--muted-text); }
+
+    /* ---------- Step 3: equipment cards, one list for each place ---------- */
+    .place-switch { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+    .place-only { margin: 0; font-weight: 700; }
+    .group-heading { margin: 22px 0 10px; font-size: 15px; }
+    .equipment-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+    .equipment-card {
+      position: relative; display: flex; flex-direction: column;
+      padding: 0; overflow: hidden; text-align: left;
+      background: #fff; border: 1.5px solid var(--border); border-radius: 12px;
+      font: inherit; color: inherit; cursor: pointer;
+      transition: border-color 0.15s, background-color 0.15s;
+    }
+    .equipment-card:hover { border-color: var(--teal); }
+    .equipment-card[aria-pressed="true"] { border-color: var(--teal); background: var(--teal-soft); }
+    /* The whole photo shows, on a light background, so no machine is cut off. */
+    .equipment-card img { width: 100%; aspect-ratio: 4 / 3; display: block; background: #eef1ef; object-fit: contain; }
+    .equipment-name { padding: 8px 10px 10px; font-size: 14px; font-weight: 600; }
+    .equipment-card .check {
+      position: absolute; top: 8px; right: 8px;
+      width: 26px; height: 26px; border-radius: 50%;
+      place-items: center; background: var(--teal); color: #fff; font-size: 14px;
+    }
+    .equipment-card[aria-pressed="true"] .check { display: grid; }
+
+    .photo-previews { display: flex; flex-wrap: wrap; gap: 8px; margin: -12px 0 4px; }
+    .photo-previews img { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border); }
+
+    /* The button under the list that opens the other place's list. */
+    .switch-place { margin-top: 16px; }
+    .credits { margin-top: 24px; font-size: 13px; color: var(--muted-text); }
+    .credits summary { cursor: pointer; font-weight: 600; }
+    .credits ol { margin: 8px 0 0; padding-left: 22px; }
+    .credits a { color: inherit; }
+
+    /* ---------- Questions: one-choice buttons, text boxes and number boxes ---------- */
+    .question legend { font-size: 16px; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--text); }
+    /* A smaller question inside the training background, set like a text box label. */
+    .field-group { margin-bottom: 16px; }
+    .field-group legend {
+      margin-bottom: 8px; font-size: 15px; font-weight: 600;
+      letter-spacing: 0; text-transform: none; color: var(--text);
+    }
+    /* Age, height and weight side by side; they wrap onto more lines in a narrow window. */
+    .body-numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 0 12px; }
+    /* A number outside its range turns red and is left out of the plan. */
+    .field input:invalid { border-color: var(--warning); }
+    /* A radio button drawn as a round button: the real button is invisible but still works with the keyboard. */
+    .choice-chip { position: relative; }
+    .choice-chip input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+    .choice-chip:hover { border-color: var(--teal); }
+    .choice-chip:has(input:checked) {
+      background: var(--teal-soft); border-color: var(--teal); color: var(--teal); font-weight: 600;
+    }
+    .choice-chip:has(input:checked) .check { display: inline; }
+    .choice-chip:has(input:focus-visible) { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+    .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; font-size: 15px; font-weight: 600; }
+    .field textarea { resize: vertical; }
+
+    /* ---------- Step 6: the plan ---------- */
+    .working { display: flex; align-items: center; gap: 12px; padding: 24px 0; font-weight: 600; }
+    .spinner {
+      width: 22px; height: 22px; border-radius: 50%;
+      border: 3px solid var(--teal-soft); border-top-color: var(--teal);
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+
+    /* The week at a glance: seven tiles, Monday to Sunday. A lifting day is tinted teal,
+       a day with another activity only is outlined in purple, a rest day is plain grey. */
+    .week-tiles {
+      display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px;
+      margin: 0 0 32px; padding: 0; list-style: none;
+    }
+    .day-tile {
+      position: relative; display: flex; flex-direction: column; gap: 4px;
+      min-height: 96px; padding: 10px 8px;
+      border: 1.5px solid var(--border); border-radius: 12px; background: #fff;
+      font-size: 13px; line-height: 1.3; overflow-wrap: break-word;
+    }
+    .tile-day { font-size: 12px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted-text); }
+    .tile-focus { font-weight: 700; color: var(--teal); }
+    .tile-activity { display: flex; align-items: center; gap: 4px; }
+    .tile-activity .icon { font-size: 15px; }
+    .day-tile.is-lifting { background: var(--teal-soft); border-color: var(--teal); }
+    .day-tile.is-lifting .tile-day { color: var(--teal); }
+    .day-tile.is-activity { border-color: var(--purple); }
+    .day-tile.is-rest { background: #f0f2f1; border-color: #f0f2f1; color: var(--muted-text); }
+    .day-tile .mark { position: absolute; top: 8px; right: 6px; }
+
+    /* The small marks, each a shape with a sign in it: a teal circle with a check for a reason,
+       an amber triangle for a warning, and a red octagon, the shape of a stop sign, for a sign to stop. */
+    .mark {
+      flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px;
+      font-size: 12px; font-weight: 800; line-height: 1;
+    }
+    .mark-reason { border-radius: 50%; background: var(--teal-soft); color: var(--teal); }
+    .mark-warning {
+      place-items: end center; padding-bottom: 3px; background: var(--amber); color: #fff;
+      clip-path: polygon(50% 0, 100% 100%, 0 100%);
+    }
+    .mark-stop {
+      background: var(--warning); color: #fff;
+      clip-path: polygon(29% 0, 71% 0, 100% 29%, 100% 71%, 71% 100%, 29% 100%, 0 71%, 0 29%);
+    }
+
+    /* "Why your week looks like this" and "How to do each workout" */
+    .plan-section { margin: 0 0 32px; }
+    .plan-section h3 { margin: 0 0 8px; font-size: 18px; }
+    .reason-list { margin: 0; padding: 0; list-style: none; }
+    .reason { display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; }
+    .reason .mark { margin-top: 2px; }   /* level with the first line of the sentence */
+    .reason + .reason { border-top: 1px solid #eef1ef; }
+    .how-to { margin: 0; padding-left: 22px; }
+    .how-to li + li { margin-top: 4px; }
+
+    /* Folded sections: one for each lifting day, and "How this plan was made" at the end. */
+    .workout-days { display: flex; flex-direction: column; gap: 10px; margin: 0 0 32px; }
+    .fold { border: 1px solid var(--border); border-radius: 12px; background: #fff; }
+    .fold > summary {
+      position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px;
+      padding: 14px 18px 14px 42px; cursor: pointer; list-style: none;
+    }
+    .fold > summary::-webkit-details-marker { display: none; }
+    /* An arrow before the header: pointing right while folded, down once open. */
+    .fold > summary::before {
+      content: ""; position: absolute; left: 18px; top: 22px; width: 8px; height: 8px;
+      border-right: 2px solid var(--muted-text); border-bottom: 2px solid var(--muted-text);
+      transform: rotate(-45deg); transition: transform 0.15s;
+    }
+    .fold[open] > summary::before { transform: rotate(45deg); }
+    .fold > summary strong { font-size: 17px; }
+    .workout-length { font-size: 14px; color: var(--muted-text); }
+    .fold-body { padding: 0 18px 16px; }
+    .fold-body p { margin: 0 0 10px; font-size: 15px; }
+    .fold-body ul { margin: 0 0 12px; padding-left: 20px; font-size: 15px; }
+    .fold-body a { color: var(--teal); font-weight: 600; }
+    .made-how { margin-top: 28px; }
+
+    /* A day's exercises: number, exercise, equipment, sets × reps, and the start weight when the plan has one. */
+    .table-scroll { overflow-x: auto; }
+    .exercise-table { width: 100%; border-collapse: collapse; font-size: 15px; }
+    .exercise-table th {
+      padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap;
+      font-size: 12px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted-text);
+    }
+    .exercise-table td { padding: 10px 8px; border-bottom: 1px solid #eef1ef; vertical-align: top; }
+    .exercise-table tr:last-child td { border-bottom: 0; }
+    .number-circle {
+      display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%;
+      background: var(--teal-soft); color: var(--teal); font-size: 13px; font-weight: 700;
+    }
+    .exercise-name { font-weight: 600; }
+    .equipment { color: var(--muted-text); }
+    /* Sets × reps and the weight stay on one line. The words the weight came from wrap within a set
+       width, so a long note does not squeeze the exercise names. */
+    .sets-reps, .start-weight { white-space: nowrap; }
+    .weight-from { display: block; max-width: 180px; white-space: normal; font-size: 13px; color: var(--muted-text); }
+
+    /* A message about the plan: problems it still has, or a request that did not work. */
+    .plan-alert {
+      margin: 0 0 24px; padding: 12px 16px; font-size: 15px;
+      background: #fff7e6; border: 1px solid #f1d8a6; border-radius: 12px;
+    }
+    .plan-alert p { margin: 0; }
+    .plan-alert ul { margin: 8px 0; padding-left: 20px; }
+    .plan-alert li + li { margin-top: 4px; }
+    .plan-alert a { color: inherit; font-weight: 600; }
+    .plan-alert .note { margin: 6px 0 0; }
+    .plan-alert button { margin-top: 12px; }
+    .plan-error { margin-top: 20px; }
+
+    .decision { padding-top: 20px; border-top: 1px solid var(--border); }
+    .change-form { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+    .change-form label { flex-basis: 100%; font-size: 15px; font-weight: 600; }
+    .change-form input { flex: 1 1 240px; }
+
+    /* ---------- On a phone: one column, full-width buttons ---------- */
+    @media (max-width: 560px) {
+      main { padding: 24px 14px 48px; }
+      .card { padding: 22px 18px; }
+      .page-header h1 { font-size: 24px; }
+      .logo { width: 44px; height: 44px; }
+      .progress { gap: 6px; }
+      .progress li { gap: 6px; font-size: 12px; }
+      .progress .dot { width: 24px; height: 24px; }
+      .day-row { grid-template-columns: 1fr; gap: 8px; }
+      .day-name { display: flex; align-items: baseline; gap: 10px; padding-top: 0; }
+      .choice-label { width: auto; }
+      .offer { flex-direction: column; align-items: stretch; }
+      /* The offer text takes only the height it needs. */
+      .offer > div { flex: none; }
+      .progress li:not([aria-current="step"]) .dot + span { display: none; }
+      .equipment-grid { grid-template-columns: 1fr 1fr; }
+      /* The day tiles become a list, one day per line. */
+      .week-tiles { grid-template-columns: 1fr; gap: 6px; }
+      .day-tile {
+        flex-direction: row; flex-wrap: wrap; align-items: center; gap: 2px 12px;
+        min-height: 0; padding: 8px 36px 8px 12px; font-size: 14px;
+      }
+      .tile-day { width: 36px; }
+      .day-tile .mark { top: 50%; right: 10px; transform: translateY(-50%); }
+      .fold > summary { padding: 12px 14px 12px 36px; }
+      .fold > summary::before { left: 14px; top: 20px; }
+      .fold-body { padding: 0 14px 14px; }
+      /* Each exercise becomes a small block: number, name and sets × reps on the first line, the equipment
+         and the start weight under the name. The column titles are hidden, so the start weight names itself. */
+      .exercise-table, .exercise-table tbody { display: block; }
+      .exercise-table thead { display: none; }
+      .exercise-table tr {
+        display: grid; grid-template-columns: 32px 1fr auto; column-gap: 8px;
+        padding: 10px 0; border-bottom: 1px solid #eef1ef;
+      }
+      .exercise-table tr:last-child { border-bottom: 0; }
+      .exercise-table td { padding: 0; border: 0; }
+      .exercise-table .number { grid-column: 1; grid-row: 1 / span 3; }
+      .exercise-table .exercise-name { grid-column: 2; grid-row: 1; }
+      .exercise-table .sets-reps { grid-column: 3; grid-row: 1; }
+      .exercise-table .equipment { grid-column: 2 / 4; grid-row: 2; font-size: 14px; }
+      .exercise-table .start-weight { grid-column: 2 / 4; grid-row: 3; white-space: normal; font-size: 14px; }
+      .exercise-table .start-weight:not(:empty)::before { content: "Start weight: "; color: var(--muted-text); }
+      .weight-from { max-width: none; }
+      .buttons { flex-direction: column; }
+      .buttons button, .switch-place { width: 100%; }
+      .next-hint { text-align: left; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header class="page-header">
+    <div class="logo" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+        <path d="M6.5 7v10M3.5 9.5v5M17.5 7v10M20.5 9.5v5M6.5 12h11"/>
+      </svg>
+    </div>
+    <div>
+      <h1>Exercise Planner</h1>
+      <p>A weekly weight-training plan that fits your week, your places and your equipment.</p>
+      <p class="signed-in" id="signed-in" hidden></p>
+    </div>
+  </header>
+
+  <ol class="progress" aria-label="Steps">
+    <li><span class="dot">1</span><span>Place</span></li>
+    <li><span class="dot">2</span><span>Your week</span></li>
+    <li><span class="dot">3</span><span>Equipment</span></li>
+    <li><span class="dot">4</span><span>About you</span></li>
+    <li><span class="dot">5</span><span>Pain or injury</span></li>
+    <li><span class="dot">6</span><span>Your plan</span></li>
+  </ol>
+
+  <!-- Welcome: what the app does, before the numbered steps -->
+  <section class="step card welcome" id="step-welcome">
+    <h2 tabindex="-1">Welcome</h2>
+    <p class="hint">This app makes you a weekly weight-training plan that fits your week, where you train and the equipment you have. Answer a few short questions to start.</p>
+    <div class="buttons end">
+      <button class="primary" id="start" type="button">Start</button>
+    </div>
+  </section>
+
+  <!-- Step 1: where the user lifts weights. Later steps show only the places picked here. -->
+  <section class="step card" id="step-place" hidden>
+    <h2 tabindex="-1" id="place-heading">Where do you lift weights?</h2>
+    <p class="hint">Nothing is selected for you. The next steps ask only about the places you pick.</p>
+    <div class="chips" id="place-chips" role="radiogroup" aria-labelledby="place-heading"></div>
+    <p class="next-hint" id="place-next-hint"></p>
+    <div class="buttons">
+      <button class="secondary" id="back-to-welcome" type="button">Back</button>
+      <button class="primary" id="to-week" type="button">Next: your week</button>
+    </div>
+  </section>
+
+  <!-- Step 2: the week. Lifting days and workout length are needed; other activities and the weekly planner are optional. -->
+  <section class="step card" id="step-week" hidden>
+
+    <!-- The questions about the week -->
+    <div id="week-sliders">
+      <h2 tabindex="-1">Your week</h2>
+      <p class="hint" id="slider-hint">Slide to set how many days a week you do each one. Everything starts at 0.</p>
+
+      <div class="plan-banner" id="plan-banner" hidden>
+        <p>These numbers come from your weekly planner.</p>
+        <div class="banner-buttons">
+          <button class="secondary" id="edit-planner" type="button">Edit weekly planner</button>
+          <button class="link-button" id="clear-planner" type="button">Clear the day plan</button>
+        </div>
+      </div>
+
+      <fieldset class="question">
+        <legend>How many days a week do you want to lift?</legend>
+        <div id="weight-sliders"></div>
+        <p class="note" id="weights-note" role="status"></p>
+      </fieldset>
+
+      <fieldset class="question">
+        <legend>How long can each workout be?</legend>
+        <div class="chips" id="minutes-chips"></div>
+      </fieldset>
+
+      <fieldset class="question">
+        <legend>What else do you do in a usual week? (optional)</legend>
+        <div class="chips" id="activity-chips"></div>
+        <form class="add-activity" id="add-activity-form">
+          <label class="visually-hidden" for="add-activity-input">Add your own activity</label>
+          <input id="add-activity-input" type="text" placeholder="Something else? Type it here" autocomplete="off">
+          <button class="secondary" type="submit">Add</button>
+        </form>
+        <div class="activity-sliders" id="activity-sliders"></div>
+      </fieldset>
+
+      <div class="offer" id="planner-offer">
+        <div>
+          <strong>Want to pick the exact days?</strong>
+          <p>Open the weekly planner and choose each day yourself. If you skip it, the days are chosen for you when your plan is made.</p>
+        </div>
+        <button class="secondary" id="open-planner" type="button">Pick exact days</button>
+      </div>
+
+      <div class="summary" id="week-summary"></div>
+      <p class="next-hint" id="week-next-hint"></p>
+      <div class="buttons">
+        <button class="secondary" id="back-to-place" type="button">Back</button>
+        <button class="primary" id="to-equipment" type="button">Next: your equipment</button>
+      </div>
+    </div>
+
+    <!-- The weekly planner: one row for each day -->
+    <div class="subpage" id="week-planner" hidden>
+      <h2 tabindex="-1">Weekly planner</h2>
+      <p class="hint">For each day, click where you lift weights, if you do, and any other activity that day. A day with nothing selected is a rest day. Using this plan replaces the slider numbers; Cancel keeps them.</p>
+      <div class="week" id="week"></div>
+      <div class="summary" id="planner-summary"></div>
+      <p class="next-hint" id="planner-next-hint"></p>
+      <div class="buttons">
+        <button class="secondary" id="cancel-planner" type="button">Cancel</button>
+        <button class="primary" id="save-planner" type="button">Use this day plan</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Step 3: equipment, one list for each chosen place -->
+  <section class="step card" id="step-equipment" hidden>
+    <h2 tabindex="-1">What equipment can you use?</h2>
+    <p class="hint">Click everything you can use, or choose bodyweight only. Nothing is selected for you.</p>
+    <div class="place-switch" id="place-switch"></div>
+
+    <div class="offer">
+      <div>
+        <strong>No equipment there?</strong>
+        <p>Choose this instead of the cards, and the plan uses exercises that need no equipment.</p>
+      </div>
+      <button class="place-button" id="bodyweight-only" type="button" aria-pressed="false">I'll use bodyweight only</button>
+    </div>
+
+    <!-- Hidden: the app does not read photos. -->
+    <div class="offer" hidden>
+      <div>
+        <strong>Have photos of the place?</strong>
+        <p>Upload them and Gemini marks the equipment it spots. You still click to select.</p>
+      </div>
+      <button class="secondary" id="upload-photos" type="button">Upload photos</button>
+      <input id="photo-input" type="file" accept="image/*" multiple hidden>
+    </div>
+    <div class="photo-previews" id="photo-previews" hidden></div>
+    <p class="note" id="photo-status" role="status"></p>
+
+    <div id="equipment-groups"></div>
+    <button class="secondary switch-place" id="other-place" type="button" hidden></button>
+
+    <details class="credits">
+      <summary>Photo credits</summary>
+      <ol id="photo-credits"></ol>
+    </details>
+
+    <p class="next-hint" id="equipment-next-hint"></p>
+    <div class="buttons">
+      <button class="secondary" id="back-to-week" type="button">Back</button>
+      <button class="primary" id="to-about" type="button">Next: about you</button>
+    </div>
+  </section>
+
+  <!-- Step 4: the goal is needed; the training background is optional. -->
+  <section class="step card" id="step-about" hidden>
+    <h2 tabindex="-1">Your goal and background</h2>
+    <p class="hint">Pick your main goal. The background questions are optional.</p>
+
+    <fieldset class="question">
+      <legend>What is your main goal?</legend>
+      <div class="chips" id="goal-chips"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Training background (optional)</legend>
+      <fieldset class="field-group">
+        <legend>Lifting experience</legend>
+        <div class="chips" id="experience-chips"></div>
+      </fieldset>
+      <label class="field">Recent weights, if you know them
+        <textarea id="weights-input" rows="3" placeholder="For example: lat pulldown 25 kg × 10, last week, this gym"></textarea>
+      </label>
+      <label class="field">Sports you have played before
+        <input id="past-sports-input" type="text" placeholder="For example: swimming in high school" autocomplete="off">
+      </label>
+      <div class="body-numbers">
+        <label class="field">Age (years)
+          <input id="age-input" type="number" inputmode="numeric">
+        </label>
+        <label class="field">Height (cm)
+          <input id="height-input" type="number" inputmode="decimal">
+        </label>
+        <label class="field">Weight (kg)
+          <input id="body-weight-input" type="number" inputmode="decimal">
+        </label>
+      </div>
+    </fieldset>
+
+    <p class="next-hint" id="about-next-hint"></p>
+    <div class="buttons">
+      <button class="secondary" id="back-to-equipment" type="button">Back</button>
+      <button class="primary" id="to-pain" type="button">Next: pain or injury</button>
+    </div>
+  </section>
+
+  <!-- Step 5: pain or injury. One answer is needed: "Nothing hurts" or at least one place. The note is optional. -->
+  <section class="step card" id="step-pain" hidden>
+    <h2 tabindex="-1" id="pain-heading">Any pain or injury?</h2>
+    <p class="hint">Click "Nothing hurts", or every place that hurts. The planner leaves out or swaps exercises that strain it.</p>
+    <div class="chips" id="pain-chips" role="group" aria-labelledby="pain-heading"></div>
+    <label class="field">Anything else the planner should know? (optional)
+      <textarea id="pain-note-input" rows="3" placeholder="For example: my lower back aches after deadlifts"></textarea>
+    </label>
+    <p class="next-hint" id="pain-next-hint"></p>
+    <div class="buttons">
+      <button class="secondary" id="back-to-about" type="button">Back</button>
+      <button class="primary" id="make-plan" type="button">Make my plan</button>
+    </div>
+  </section>
+
+  <!-- Step 6: the plan. The week comes first, then why it looks this way, then each workout,
+       then save or ask for a change. How the plan was made is folded away at the end. -->
+  <section class="step card" id="step-plan" hidden>
+    <h2 tabindex="-1">Your week</h2>
+
+    <!-- Shown for a saved plan: when it was saved, the user's other saved plans, and what to do next -->
+    <div class="saved-bar" id="saved-bar" hidden>
+      <p class="hint" id="saved-when"></p>
+      <label class="field" id="saved-choice-field" hidden>Your saved plans
+        <select id="saved-choice"></select>
+      </label>
+      <div class="buttons">
+        <button class="primary" id="new-plan" type="button">Make a new plan</button>
+        <button class="secondary" id="delete-plans" type="button">Delete my saved plans</button>
+      </div>
+    </div>
+
+    <div class="working" id="plan-working" role="status">
+      <span class="spinner" aria-hidden="true"></span>
+      <span id="working-text"></span>
+    </div>
+
+    <div id="plan-view" hidden>
+      <p class="hint" id="plan-summary"></p>
+
+      <div class="plan-alert" id="plan-problems" hidden>
+        <p><strong>This plan still has problems the planner could not fix, so it cannot be saved yet.</strong></p>
+        <ul id="problem-list"></ul>
+        <p>To fix them, type what to change in <a href="#change-form">Ask for a change</a> below.</p>
+      </div>
+
+      <ol class="week-tiles" id="week-tiles" aria-label="Your week at a glance"></ol>
+
+      <section class="plan-section" id="reasons">
+        <h3>Why your week looks like this</h3>
+        <ul class="reason-list" id="reason-list"></ul>
+      </section>
+
+      <section class="plan-section">
+        <h3>How to do each workout</h3>
+        <ol class="how-to">
+          <li>Warm up with 5 minutes of easy cardio.</li>
+          <li>Do the exercises in order. Rest 1 to 2 minutes between sets.</li>
+          <li>Pick a weight that lets you end each set with 2 or 3 reps still in you.</li>
+        </ol>
+      </section>
+
+      <div class="workout-days" id="workout-days"></div>
+
+      <div class="decision">
+        <button class="primary" id="save-plan" type="button">Save this plan</button>
+        <form class="change-form" id="change-form">
+          <label for="change-input">Ask for a change</label>
+          <input id="change-input" type="text" placeholder="For example: make Thursday 30 minutes" autocomplete="off">
+          <button class="secondary" type="submit">Ask for this change</button>
+        </form>
+        <p class="note" id="decision-status" role="status"></p>
+      </div>
+
+      <details class="fold made-how">
+        <summary><strong>How this plan was made</strong></summary>
+        <div class="fold-body">
+          <p id="critic-note"></p>
+          <p id="guides-read"></p>
+          <p id="program-line"></p>
+          <ul id="program-changes"></ul>
+          <p id="programs-found"></p>
+          <div class="summary" id="plan-inputs"></div>
+        </div>
+      </details>
+    </div>
+
+    <div class="plan-alert plan-error" id="plan-error" role="alert" hidden>
+      <p id="plan-error-text"></p>
+      <p class="note" id="plan-error-detail"></p>
+      <button class="secondary" id="try-again" type="button">Try again</button>
+    </div>
+
+    <div class="buttons">
+      <button class="secondary" id="back-to-pain" type="button">Back</button>
+    </div>
+  </section>
+</main>
+
+<script>
+// ---------- Setup ----------
+
+// The week starts on Monday.
+const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+// Full day names, used in sentences.
+const DAY_NAMES = {
+  Mon: "Monday", Tue: "Tuesday", Wed: "Wednesday", Thu: "Thursday",
+  Fri: "Friday", Sat: "Saturday", Sun: "Sunday",
+};
+
+// The most days a week anything can be planned for.
+const DAYS_IN_WEEK = DAYS.length;
+
+// Activities shown as buttons in step 2, each with a small picture. Users can add their own.
+const COMMON_ACTIVITIES = [
+  "Tennis", "Pilates", "Yoga", "Dance", "Running",
+  "Swimming", "Cycling", "Basketball", "Soccer", "Hiking",
+];
+const ACTIVITY_ICONS = {
+  Tennis: "🎾", Pilates: "🤸", Yoga: "🧘", Dance: "💃", Running: "🏃",
+  Swimming: "🏊", Cycling: "🚴", Basketball: "🏀", Soccer: "⚽", Hiking: "🥾",
+};
+// The picture for an activity the user types in.
+const OWN_ACTIVITY_ICON = "🏅";
+
+// The places where a user can lift weights: a picture, a slider name, and how each is named in sentences.
+const PLACES = ["Gym", "Home"];
+const PLACE_ICONS = { Gym: "🏋️", Home: "🏠" };
+const PLACE_LABELS = { Gym: "At the gym", Home: "At home" };
+const PLACE_PHRASES = { Gym: "at the gym", Home: "at home" };
+
+// Step 1 answers, and the places each one means.
+const PLACE_CHOICES = {
+  "Gym only": ["Gym"],
+  "Home only": ["Home"],
+  "Both gym and home": ["Gym", "Home"],
+};
+
+// Equipment for step 3, in five groups. Each item has a public photo from Wikimedia Commons;
+// each photo's author and license are listed under "Photo credits" on the page.
+const EQUIPMENT_GROUPS = [
+  {
+    group: "Free weights",
+    items: [
+      { name: "Dumbbells", photo: "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/79/Colorful_pile_of_dumbbells_at_the_gym_2.jpg/330px-Colorful_pile_of_dumbbells_at_the_gym_2.jpg", page: "https://commons.wikimedia.org/wiki/File:Colorful_pile_of_dumbbells_at_the_gym_2.jpg", author: "Ser Amantio di Nicolao", license: "CC BY-SA 4.0" },
+      { name: "Barbell and plates", photo: "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/85/Olympic_barbell.jpg/330px-Olympic_barbell.jpg", page: "https://commons.wikimedia.org/wiki/File:Olympic_barbell.jpg", author: "Tomáš Pilík", license: "CC BY-SA 3.0" },
+      { name: "EZ curl bar", photo: "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/fd/Curl_Bar_weight.jpg/330px-Curl_Bar_weight.jpg", page: "https://commons.wikimedia.org/wiki/File:Curl_Bar_weight.jpg", author: "SAgbley", license: "CC BY-SA 4.0" },
+      { name: "Kettlebell", photo: "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/87/Kettlebell_truebalance_romeike.jpg/330px-Kettlebell_truebalance_romeike.jpg", page: "https://commons.wikimedia.org/wiki/File:Kettlebell_truebalance_romeike.jpg", author: "Detlef Romeike", license: "CC BY-SA 2.5" },
+    ],
+  },
+  {
+    group: "Benches, racks and bars",
+    items: [
+      { name: "Flat bench", photo: "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8b/Weight_Bench_set.jpg/330px-Weight_Bench_set.jpg", page: "https://commons.wikimedia.org/wiki/File:Weight_Bench_set.jpg", author: "SAgbley", license: "CC BY-SA 4.0" },
+      { name: "Adjustable bench", photo: "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7a/Incline_bench.jpg/330px-Incline_bench.jpg", page: "https://commons.wikimedia.org/wiki/File:Incline_bench.jpg", author: "Teemeah", license: "CC BY-SA 4.0" },
+      { name: "Squat rack", photo: "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a3/Powerrack.jpg/330px-Powerrack.jpg", page: "https://commons.wikimedia.org/wiki/File:Powerrack.jpg", author: "Matus", license: "CC BY 3.0" },
+      { name: "Pull-up bar", photo: "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/17/Pull-up_bar.JPG/330px-Pull-up_bar.JPG", page: "https://commons.wikimedia.org/wiki/File:Pull-up_bar.JPG", author: "Santeri Viinamäki", license: "CC BY 4.0" },
+    ],
+  },
+  {
+    group: "Machines",
+    items: [
+      { name: "Cable machine", photo: "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/eb/Functional_Trainer_Exercise_Machine_at_Gym.jpg/330px-Functional_Trainer_Exercise_Machine_at_Gym.jpg", page: "https://commons.wikimedia.org/wiki/File:Functional_Trainer_Exercise_Machine_at_Gym.jpg", author: "KeepActive Australia from Melbourne, VIC, Australia", license: "CC BY-SA 4.0" },
+      { name: "Lat pulldown machine", photo: "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2a/Diverging_Lat_Pulldown_Machine.jpg/330px-Diverging_Lat_Pulldown_Machine.jpg", page: "https://commons.wikimedia.org/wiki/File:Diverging_Lat_Pulldown_Machine.jpg", author: "Teddyhtsai", license: "CC0" },
+      { name: "Seated row machine", photo: "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0a/Woman_using_a_seated_cable_row_machine_at_the_gym.jpg/330px-Woman_using_a_seated_cable_row_machine_at_the_gym.jpg", page: "https://commons.wikimedia.org/wiki/File:Woman_using_a_seated_cable_row_machine_at_the_gym.jpg", author: "Miguel Angel Omaña Rojas", license: "CC0" },
+      { name: "Chest press machine", photo: "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f9/Girl_doing_chest_press_machine_exercise.jpg/330px-Girl_doing_chest_press_machine_exercise.jpg", page: "https://commons.wikimedia.org/wiki/File:Girl_doing_chest_press_machine_exercise.jpg", author: "Tyler Read", license: "CC BY 2.0" },
+      { name: "Shoulder press machine", photo: "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/23/Shoulder_Press.jpg/330px-Shoulder_Press.jpg", page: "https://commons.wikimedia.org/wiki/File:Shoulder_Press.jpg", author: "Aliva Sahoo", license: "CC BY-SA 4.0" },
+      { name: "Chest fly machine (pec deck)", photo: "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/cf/Pec_deck_Fly.jpg/330px-Pec_deck_Fly.jpg", page: "https://commons.wikimedia.org/wiki/File:Pec_deck_Fly.jpg", author: "Aliva Sahoo", license: "CC BY-SA 4.0" },
+      { name: "Leg press", photo: "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/57/Leg_press_%28cropped%2C_flipped%29.jpg/330px-Leg_press_%28cropped%2C_flipped%29.jpg", page: "https://commons.wikimedia.org/wiki/File:Leg_press_(cropped,_flipped).jpg", author: "SlimVirgin at English Wikipedia", license: "CC BY-SA 3.0" },
+      { name: "Leg curl machine", photo: "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c6/LyingLegCurlMachineExercise.JPG/330px-LyingLegCurlMachineExercise.JPG", page: "https://commons.wikimedia.org/wiki/File:LyingLegCurlMachineExercise.JPG", author: "GeorgeStepanek", license: "CC BY-SA 3.0" },
+      { name: "Leg extension machine", photo: "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/36/LegExtensionMachineExercise.JPG/330px-LegExtensionMachineExercise.JPG", page: "https://commons.wikimedia.org/wiki/File:LegExtensionMachineExercise.JPG", author: "GeorgeStepanek", license: "CC BY-SA 3.0" },
+      { name: "Hip abductor/adductor machine", photo: "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f9/Hip_abductor_machine.jpg/330px-Hip_abductor_machine.jpg", page: "https://commons.wikimedia.org/wiki/File:Hip_abductor_machine.jpg", author: "Teemeah", license: "CC BY-SA 4.0" },
+      { name: "Smith machine", photo: "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/74/Smith_machine.webp/330px-Smith_machine.webp", page: "https://commons.wikimedia.org/wiki/File:Smith_machine.webp", author: "Wikideas1", license: "CC0" },
+    ],
+  },
+  {
+    group: "Cardio",
+    items: [
+      { name: "Treadmill", photo: "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0a/Treadmill_from_Viking_Sport%2C_side.jpg/330px-Treadmill_from_Viking_Sport%2C_side.jpg", page: "https://commons.wikimedia.org/wiki/File:Treadmill_from_Viking_Sport,_side.jpg", author: "W.carter", license: "CC BY 4.0" },
+      { name: "Exercise bike", photo: "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/00/Fahrrad-Ergometer_01_KMJ.jpg/330px-Fahrrad-Ergometer_01_KMJ.jpg", page: "https://commons.wikimedia.org/wiki/File:Fahrrad-Ergometer_01_KMJ.jpg", author: "KMJ", license: "CC BY-SA 3.0" },
+      { name: "Elliptical", photo: "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/da/Elliptical_machine.jpg/330px-Elliptical_machine.jpg", page: "https://commons.wikimedia.org/wiki/File:Elliptical_machine.jpg", author: "Cpetro45", license: "CC BY-SA 3.0" },
+      { name: "Rowing machine", photo: "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/49/Rowing_Machine.jpg/330px-Rowing_Machine.jpg", page: "https://commons.wikimedia.org/wiki/File:Rowing_Machine.jpg", author: "Tiia Monto", license: "CC BY-SA 4.0" },
+      { name: "Stair climber", photo: "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/27/Stair_stepper.webp/330px-Stair_stepper.webp", page: "https://commons.wikimedia.org/wiki/File:Stair_stepper.webp", author: "Wikideas1", license: "CC0" },
+    ],
+  },
+  {
+    group: "Small gear",
+    items: [
+      { name: "Resistance bands", photo: "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/cf/Strength_band.png/330px-Strength_band.png", page: "https://commons.wikimedia.org/wiki/File:Strength_band.png", author: "Tiia Monto", license: "CC BY-SA 4.0" },
+      { name: "Exercise ball", photo: "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f1/Stability_ball_squats_outdoors_2.jpg/330px-Stability_ball_squats_outdoors_2.jpg", page: "https://commons.wikimedia.org/wiki/File:Stability_ball_squats_outdoors_2.jpg", author: "PTPioneer", license: "CC BY 2.0" },
+      { name: "Medicine ball", photo: "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/86/Medicine_Ball_2_2017-01-13.jpg/330px-Medicine_Ball_2_2017-01-13.jpg", page: "https://commons.wikimedia.org/wiki/File:Medicine_Ball_2_2017-01-13.jpg", author: "FASTILY", license: "CC BY-SA 4.0" },
+      { name: "Jump rope", photo: "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/fd/BeadedRope.jpg/330px-BeadedRope.jpg", page: "https://commons.wikimedia.org/wiki/File:BeadedRope.jpg", author: "Funkyskip", license: "CC BY-SA 3.0" },
+    ],
+  },
+];
+
+// Where each photo license can be read.
+const LICENSE_LINKS = {
+  "CC0": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "CC BY 2.0": "https://creativecommons.org/licenses/by/2.0/",
+  "CC BY 3.0": "https://creativecommons.org/licenses/by/3.0/",
+  "CC BY 4.0": "https://creativecommons.org/licenses/by/4.0/",
+  "CC BY-SA 2.5": "https://creativecommons.org/licenses/by-sa/2.5/",
+  "CC BY-SA 3.0": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "CC BY-SA 4.0": "https://creativecommons.org/licenses/by-sa/4.0/",
+};
+
+// Step 2 choice: how long one workout can be (minutes). Nothing is chosen in advance.
+const WORKOUT_MINUTES = [20, 30, 45, 60, 75, 90];
+
+// Step 4 choices: the main goal and lifting experience. Nothing is chosen in advance.
+const GOALS = ["Get stronger", "Build muscle", "Lose fat", "Stay healthy", "Support my other sports"];
+const EXPERIENCE_LEVELS = ["New to lifting", "Lift occasionally", "Lift regularly", "Returning after a break"];
+
+// Step 4 text boxes, and the answer each one fills.
+const ABOUT_TEXT_FIELDS = { "past-sports-input": "pastSports", "weights-input": "recentWeights" };
+
+// Step 5 choices: "Nothing hurts", or one or more places that hurt. The four named places are the ones
+// the limitations guide covers; for "Somewhere else" the planner works from the note alone.
+const NOTHING_HURTS = "Nothing hurts";
+const SOMEWHERE_ELSE = "Somewhere else";
+const PAIN_PLACES = ["Knee", "Lower back", "Shoulder", "Wrist", SOMEWHERE_ELSE];
+
+// Settings: step 4 number boxes, the answer each one fills, how it reads in the summary,
+// and the numbers it accepts (age in years, height in cm, weight in kg; step "any" allows decimals).
+const BODY_NUMBER_FIELDS = {
+  "age-input": { answer: "age", label: "Age", unit: "years", min: 13, max: 100, step: "1" },
+  "height-input": { answer: "heightCm", label: "Height", unit: "cm", min: 100, max: 250, step: "any" },
+  "body-weight-input": { answer: "weightKg", label: "Weight", unit: "kg", min: 30, max: 300, step: "any" },
+};
+
+// Setting: the longest answer a text box in steps 4 to 6 takes (characters).
+const MAX_ANSWER_LENGTH = 300;
+
+// Setting: how many equipment names the step 6 summary lists before saying "and N more".
+const EQUIPMENT_NAMES_IN_SUMMARY = 4;
+
+// The line shown in step 6 while the server writes a plan and checks it.
+const WAITING_TEXT = "Writing your plan. A second AI checks it before you see it. This takes about 15 to 40 seconds.";
+
+// The small marks in the plan: the sign inside each shape, and the word screen readers hear instead.
+// The shapes themselves (circle, triangle, octagon) are drawn by the page's styles.
+const MARKS = {
+  reason: { symbol: "✓", spoken: "reason" },
+  warning: { symbol: "!", spoken: "warning" },
+  stop: { symbol: "!", spoken: "stop sign" },
+};
+
+// Setting: the fewest weight-training days a week needed at each chosen place to move on (days).
+const MIN_DAYS_AT_PLACE = 1;
+
+// Setting: the longest name a user can type for their own activity (characters).
+const MAX_ACTIVITY_NAME_LENGTH = 30;
+
+// Everything the user has answered so far. Nothing is chosen for them in advance.
+const answers = {
+  places: [],                        // step 1: where the user lifts weights, for example ["Gym", "Home"]
+  daysAtPlace: { Gym: 0, Home: 0 },  // step 2 sliders: weight-training days a week at each place
+  minutes: null,                     // step 2: how long one workout can be
+  activities: [],                    // step 2: other sports or activities
+  daysForActivity: {},               // step 2 sliders: days a week for each activity, for example { Tennis: 2 }
+  usesDayPlan: false,                // true once the user saves a plan in the weekly planner
+  week: emptyWeek(),                 // the saved weekly planner: for each day, { place, activities }
+  equipment: { Gym: [], Home: [] },  // step 3: the equipment names selected at each place
+  bodyweightOnly: { Gym: false, Home: false },  // step 3: true at a place where the user uses bodyweight only
+  about: {                           // step 4
+    goal: null,                      // the main goal
+    experience: null,                // lifting experience, optional
+    pastSports: "", recentWeights: "",             // optional text answers
+    age: "", heightCm: "", weightKg: "",           // optional numbers, kept only when in range
+  },
+  pain: {                            // step 5
+    nothingHurts: false,             // true once "Nothing hurts" is clicked
+    places: [],                      // the places that hurt, for example ["Knee", "Lower back"]
+    note: "",                        // optional, in the user's words
+  },
+};
+
+// The weekly planner while it is open, before the user uses it or cancels.
+let draftWeek = null;
+
+// The place whose equipment list is on screen in step 3.
+let shownPlace = null;
+
+// Photos the user added for each place: their file names and a link the page can show.
+const photosForPlace = { Gym: [], Home: [] };
+
+// The run id of the plan on screen. The server needs it to save that plan or change it.
+let runId = null;
+
+// The request the page is waiting for, so "Back" or a newer request can stop it.
+let activeRequest = null;
+
+// The last request sent, so "Try again" can send it again.
+let lastRequest = null;
+
+// The activity buttons in step 2: the common ones plus any the user adds.
+const activityOptions = [...COMMON_ACTIVITIES];
+
+
+// ---------- Small helpers ----------
+
+// A week with nothing planned: no weights and no other activity on any day.
+function emptyWeek() {
+  const week = {};
+  for (const day of DAYS) {
+    week[day] = { place: null, activities: [] };
+  }
+  return week;
+}
+
+// Add the value to the list if it is missing; remove it if it is there.
+function toggleInList(list, value) {
+  const position = list.indexOf(value);
+  if (position === -1) {
+    list.push(value);
+  } else {
+    list.splice(position, 1);
+  }
+}
+
+// The picture for an activity: its own for the common ones, a medal for ones the user typed.
+function iconFor(activity) {
+  return ACTIVITY_ICONS[activity] || OWN_ACTIVITY_ICON;
+}
+
+// A small picture followed by a name. Screen readers skip the picture and read the name.
+function makeIconLabel(icon, text) {
+  const picture = document.createElement("span");
+  picture.className = "icon";
+  picture.setAttribute("aria-hidden", "true");
+  picture.textContent = icon;
+
+  const name = document.createElement("span");
+  name.textContent = text;
+
+  const both = document.createDocumentFragment();
+  both.append(picture, name);
+  return both;
+}
+
+// A button that is switched on and off by clicking. A check mark shows on activity buttons that are on.
+function makeToggleButton(icon, label, className, onClick) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = className;
+  button.append(makeIconLabel(icon, label));
+
+  const check = document.createElement("span");
+  check.className = "check";
+  check.setAttribute("aria-hidden", "true");
+  check.textContent = "✓";
+  button.append(check);
+
+  button.addEventListener("click", onClick);
+  return button;
+}
+
+// Show a toggle button as on or off.
+function setPressed(button, isOn) {
+  button.setAttribute("aria-pressed", String(isOn));
+}
+
+// A small grey label at the start of a line.
+function makeLabel(text) {
+  const label = document.createElement("span");
+  label.className = "choice-label";
+  label.textContent = text;
+  return label;
+}
+
+// Put a title and a list of sentences into a summary box.
+function fillSummary(boxId, title, sentences) {
+  const heading = document.createElement("h3");
+  heading.textContent = title;
+
+  const list = document.createElement("ul");
+  for (const sentence of sentences) {
+    const item = document.createElement("li");
+    item.textContent = sentence;
+    list.appendChild(item);
+  }
+
+  const box = document.getElementById(boxId);
+  box.innerHTML = "";
+  box.append(heading, list);
+}
+
+// Turn a move-on button on or off, with a line saying what is missing while it is off.
+function allowMovingOn(buttonId, hintId, isAllowed, missingText) {
+  document.getElementById(buttonId).disabled = !isAllowed;
+  document.getElementById(hintId).textContent = isAllowed ? "" : missingText;
+}
+
+// Move the keyboard focus to the heading inside the given part of the page.
+function focusHeading(containerId) {
+  document.getElementById(containerId).querySelector("h2").focus();
+}
+
+// Join words as "a", "a and b", or "a, b and c".
+function joinWords(words) {
+  if (words.length <= 1) {
+    return words.join("");
+  }
+  const allButLast = words.slice(0, -1).join(", ");
+  return allButLast + " and " + words[words.length - 1];
+}
+
+// A count with its word, for example "1 day" or "3 days".
+function countWithWord(count, word) {
+  const ending = count === 1 ? "" : "s";
+  return `${count} ${word}${ending}`;
+}
+
+// The day after the given day. The week repeats, so the day after Sunday is Monday.
+function dayAfter(day) {
+  const position = DAYS.indexOf(day);
+  return DAYS[(position + 1) % DAYS.length];
+}
+
+// Days of a weekly plan on which the user lifts weights, in week order.
+function liftingDays(week) {
+  return DAYS.filter((day) => week[day].place !== null);
+}
+
+// Days of a weekly plan with nothing selected: no weights and no other activity.
+function restDays(week) {
+  return DAYS.filter((day) => week[day].place === null && week[day].activities.length === 0);
+}
+
+// Days of a weekly plan on which the given activity is selected, in week order.
+function daysWithActivity(week, activity) {
+  return DAYS.filter((day) => week[day].activities.includes(activity));
+}
+
+// Weight-training days a week, all places together.
+function totalWeightDays(daysAtPlace) {
+  return PLACES.reduce((total, place) => total + daysAtPlace[place], 0);
+}
+
+// How many days a week each place and each activity gets in a weekly plan.
+function countsFromWeek(week) {
+  const daysAtPlace = {};
+  for (const place of PLACES) {
+    daysAtPlace[place] = DAYS.filter((day) => week[day].place === place).length;
+  }
+  const daysForActivity = {};
+  for (const activity of answers.activities) {
+    daysForActivity[activity] = daysWithActivity(week, activity).length;
+  }
+  return { daysAtPlace, daysForActivity };
+}
+
+// How many days a week everything is planned: from the weekly planner once one is used,
+// otherwise from the sliders.
+function plannedCounts() {
+  if (answers.usesDayPlan) {
+    return countsFromWeek(answers.week);
+  }
+  const daysForActivity = {};
+  for (const activity of answers.activities) {
+    daysForActivity[activity] = answers.daysForActivity[activity] || 0;
+  }
+  return { daysAtPlace: { ...answers.daysAtPlace }, daysForActivity };
+}
+
+
+// For each chosen place with too few lifting days, a sentence asking for more.
+function missingLiftingDays(daysAtPlace) {
+  const placesShort = answers.places.filter((place) => daysAtPlace[place] < MIN_DAYS_AT_PLACE);
+  return placesShort.map((place) => {
+    const dayWord = `${place.toLowerCase()} lifting day`;
+    return `Choose at least ${countWithWord(MIN_DAYS_AT_PLACE, dayWord)}.`;
+  });
+}
+
+// Round buttons of which only one can be chosen. Each holds a radio button: invisible, but it works with the keyboard.
+function makeChoiceChips({ containerId, groupName, options, isRequired, labelFor, onChoose }) {
+  const container = document.getElementById(containerId);
+  for (const option of options) {
+    const radio = document.createElement("input");
+    radio.type = "radio";
+    radio.required = isRequired;
+    radio.name = groupName;
+    radio.value = String(option);
+    radio.addEventListener("change", () => onChoose(option));
+
+    const text = document.createElement("span");
+    text.textContent = labelFor(option);
+
+    const check = document.createElement("span");
+    check.className = "check";
+    check.setAttribute("aria-hidden", "true");
+    check.textContent = "✓";
+
+    const chip = document.createElement("label");
+    chip.className = "chip choice-chip";
+    chip.append(radio, text, check);
+    container.appendChild(chip);
+  }
+}
+
+
+// ---------- Step 1: where the user lifts ----------
+
+// Build step 1 once: one round button for each answer, none chosen.
+function setupPlaceStep() {
+  makeChoiceChips({
+    containerId: "place-chips",
+    groupName: "places",
+    options: Object.keys(PLACE_CHOICES),
+    isRequired: true,
+    labelFor: (choice) => choice,
+    onChoose: (choice) => choosePlaces(PLACE_CHOICES[choice]),
+  });
+  updatePlaceNext();
+}
+
+// Use the places of the chosen answer. A place no longer chosen loses its answers, so a place
+// chosen again later starts empty; a place that stays chosen keeps its answers.
+function choosePlaces(places) {
+  for (const place of answers.places) {
+    if (!places.includes(place)) {
+      forgetPlace(place);
+    }
+  }
+  answers.places = places;
+  updatePlaceNext();
+}
+
+// Remove every answer about one place: its days, its equipment, bodyweight only, its photos and its planner days.
+function forgetPlace(place) {
+  answers.daysAtPlace[place] = 0;
+  answers.equipment[place] = [];
+  answers.bodyweightOnly[place] = false;
+  photosForPlace[place] = [];
+  for (const day of DAYS) {
+    if (answers.week[day].place === place) {
+      answers.week[day].place = null;
+    }
+  }
+}
+
+// "Next" works once a place is chosen.
+function updatePlaceNext() {
+  allowMovingOn("to-week", "place-next-hint", answers.places.length > 0, "Pick where you lift to move on.");
+}
+
+
+// ---------- Step 2: the week ----------
+
+// Build the parts of step 2 that do not depend on other answers: the workout lengths and the activity buttons.
+function setupWeekStep() {
+  makeChoiceChips({
+    containerId: "minutes-chips",
+    groupName: "minutes",
+    options: WORKOUT_MINUTES,
+    isRequired: true,
+    labelFor: (minutes) => `${minutes} min`,
+    onChoose: (minutes) => {
+      answers.minutes = minutes;
+      renderWeekSummary();
+    },
+  });
+  renderActivityChips();
+}
+
+// One button for each activity. Clicking one adds or removes its days slider right under the buttons.
+function renderActivityChips() {
+  const container = document.getElementById("activity-chips");
+  container.innerHTML = "";
+  for (const activity of activityOptions) {
+    const chip = makeToggleButton(iconFor(activity), activity, "chip", () => {
+      toggleInList(answers.activities, activity);
+      setPressed(chip, answers.activities.includes(activity));
+      forgetUnselectedActivities();
+      renderActivitySliders();
+      renderWeekSummary();
+    });
+    setPressed(chip, answers.activities.includes(activity));
+    container.appendChild(chip);
+  }
+}
+
+// When an activity is unselected, its days go too: from the sliders and from the weekly planner.
+function forgetUnselectedActivities() {
+  for (const activity of Object.keys(answers.daysForActivity)) {
+    if (!answers.activities.includes(activity)) {
+      delete answers.daysForActivity[activity];
+    }
+  }
+  for (const day of DAYS) {
+    const stillChosen = answers.week[day].activities.filter((activity) => answers.activities.includes(activity));
+    answers.week[day].activities = stillChosen;
+  }
+}
+
+// Add the user's own activity as a new button. Typing it counts as choosing it, so it starts selected.
+function addOwnActivity() {
+  const input = document.getElementById("add-activity-input");
+  const name = input.value.trim().slice(0, MAX_ACTIVITY_NAME_LENGTH);
+  if (name === "") {
+    return;
+  }
+
+  // If a button with this name exists already (capital letters ignored), use that one.
+  const existing = activityOptions.find((activity) => activity.toLowerCase() === name.toLowerCase());
+  const activity = existing || name;
+  if (!existing) {
+    activityOptions.push(activity);
+  }
+  if (!answers.activities.includes(activity)) {
+    answers.activities.push(activity);
+  }
+
+  input.value = "";
+  renderActivityChips();
+  renderActivitySliders();
+  renderWeekSummary();
+}
+
+// Show step 2 with the current answers: the sliders, whether a weekly plan is in use, and the summary.
+function renderWeekStep() {
+  renderWeightSliders();
+  renderActivitySliders();
+
+  const usesDayPlan = answers.usesDayPlan;
+  document.getElementById("slider-hint").hidden = usesDayPlan;
+  document.getElementById("plan-banner").hidden = !usesDayPlan;
+  document.getElementById("planner-offer").hidden = usesDayPlan;
+
+  showWeightsNote(false);
+  renderWeekSummary();
+}
+
+// One lifting-days slider for each chosen place. The note on the 7-day limit shows only when both places are chosen.
+function renderWeightSliders() {
+  const counts = plannedCounts();
+  const bothPlaces = answers.places.length > 1;
+  document.getElementById("weights-note").hidden = !bothPlaces;
+
+  const container = document.getElementById("weight-sliders");
+  container.innerHTML = "";
+  for (const place of answers.places) {
+    container.appendChild(makeSliderRow({
+      id: `days-${place.toLowerCase()}`,
+      icon: PLACE_ICONS[place],
+      label: PLACE_LABELS[place],
+      rowClass: "weights-row",
+      value: counts.daysAtPlace[place],
+      describedBy: bothPlaces ? "weights-note" : null,
+      onSlide: (slider) => setPlaceDays(place, slider),
+    }));
+  }
+}
+
+// One days slider for each chosen activity.
+function renderActivitySliders() {
+  const counts = plannedCounts();
+  const container = document.getElementById("activity-sliders");
+  container.innerHTML = "";
+  answers.activities.forEach((activity, position) => {
+    container.appendChild(makeSliderRow({
+      id: `days-activity-${position}`,
+      icon: iconFor(activity),
+      label: activity,
+      rowClass: "activity-row",
+      value: counts.daysForActivity[activity],
+      onSlide: (slider) => {
+        answers.daysForActivity[activity] = Number(slider.value);
+      },
+    }));
+  });
+}
+
+// One slider row: the name on the left, the number of days on the right, the slider underneath.
+function makeSliderRow({ id, icon, label, rowClass, value, describedBy, onSlide }) {
+  const name = document.createElement("label");
+  name.htmlFor = id;
+  name.append(makeIconLabel(icon, label));
+
+  // The badge repeats the slider's number for the eye; screen readers hear it from the slider.
+  const badge = document.createElement("span");
+  badge.className = "badge";
+  badge.setAttribute("aria-hidden", "true");
+
+  const top = document.createElement("div");
+  top.className = "slider-top";
+  top.append(name, badge);
+
+  const slider = document.createElement("input");
+  slider.type = "range";
+  slider.id = id;
+  slider.min = "0";
+  slider.max = String(DAYS_IN_WEEK);
+  slider.step = "1";
+  slider.value = String(value);
+  // Once a weekly plan is used, the sliders only show its numbers and cannot be moved.
+  slider.disabled = answers.usesDayPlan;
+  if (describedBy) {
+    slider.setAttribute("aria-describedby", describedBy);
+  }
+  slider.addEventListener("input", () => {
+    onSlide(slider);
+    showSliderValue(slider, badge);
+    renderWeekSummary();
+  });
+
+  const row = document.createElement("div");
+  row.className = `slider-row ${rowClass}`;
+  row.append(top, slider, makeTicks());
+  showSliderValue(slider, badge);
+  return row;
+}
+
+// The numbers 0 to 7 under a slider.
+function makeTicks() {
+  const ticks = document.createElement("div");
+  ticks.className = "ticks";
+  ticks.setAttribute("aria-hidden", "true");
+  for (let count = 0; count <= DAYS_IN_WEEK; count++) {
+    const tick = document.createElement("span");
+    tick.textContent = count;
+    ticks.appendChild(tick);
+  }
+  return ticks;
+}
+
+// Show a slider's number: in its badge, as the filled part of the track, and as "2 days" for screen readers.
+function showSliderValue(slider, badge) {
+  const value = Number(slider.value);
+  const words = countWithWord(value, "day");
+  badge.textContent = words;
+  badge.classList.toggle("is-zero", value === 0);
+  slider.setAttribute("aria-valuetext", words);
+  slider.style.setProperty("--fill", `${(value / DAYS_IN_WEEK) * 100}%`);
+}
+
+// Moving the gym or the home slider. A week has 7 days, so the places together can have 7 at most:
+// the slider being moved stops where the other place leaves no room, and the other slider never changes.
+function setPlaceDays(place, slider) {
+  const otherPlacesDays = totalWeightDays(answers.daysAtPlace) - answers.daysAtPlace[place];
+  const room = DAYS_IN_WEEK - otherPlacesDays;
+  const wanted = Number(slider.value);
+  const allowed = Math.min(wanted, room);
+
+  slider.value = String(allowed);
+  answers.daysAtPlace[place] = allowed;
+  showWeightsNote(wanted > allowed);
+}
+
+// The line under the weight sliders. It turns red when a slider stops at the 7-day limit.
+function showWeightsNote(limitReached) {
+  const note = document.getElementById("weights-note");
+  const text = limitReached
+    ? `Gym and home together can be ${DAYS_IN_WEEK} days at most.`
+    : `Gym and home together: up to ${DAYS_IN_WEEK} days a week.`;
+  // Change the text only when it differs, so screen readers announce it once.
+  if (note.textContent !== text) {
+    note.textContent = text;
+  }
+  note.classList.toggle("warning", limitReached);
+}
+
+// The box under the questions, and whether the user can move on. The hint names everything still missing.
+function renderWeekSummary() {
+  fillSummary("week-summary", "What goes into your plan", describeWeek());
+
+  const missing = missingLiftingDays(plannedCounts().daysAtPlace);
+  if (answers.minutes === null) {
+    missing.push("Pick how long each workout can be.");
+  }
+  allowMovingOn("to-equipment", "week-next-hint", missing.length === 0, missing.join(" "));
+}
+
+
+// ---------- Step 2: the weekly planner (optional) ----------
+
+// Open the weekly planner. It starts from the plan in use, if there is one. Otherwise every day
+// starts empty, because the slider numbers do not say which days.
+function openPlanner() {
+  draftWeek = answers.usesDayPlan ? structuredClone(answers.week) : emptyWeek();
+  renderPlanner();
+  showWeekView("week-planner");
+}
+
+// Leave the weekly planner and go back to the sliders.
+function closePlanner() {
+  draftWeek = null;
+  renderWeekStep();
+  showWeekView("week-sliders");
+}
+
+// Use the weekly planner: from now on its days give the numbers, and the sliders are locked.
+function useDayPlan() {
+  answers.week = draftWeek;
+  answers.usesDayPlan = true;
+  closePlanner();
+}
+
+// Stop using the weekly plan. The sliders keep the same numbers and can be moved again.
+function clearDayPlan() {
+  const counts = countsFromWeek(answers.week);
+  answers.daysAtPlace = counts.daysAtPlace;
+  answers.daysForActivity = counts.daysForActivity;
+  answers.week = emptyWeek();
+  answers.usesDayPlan = false;
+  renderWeekStep();
+  focusHeading("week-sliders");
+}
+
+// Show one of the two views of step 2: the sliders or the weekly planner.
+function showWeekView(viewId) {
+  for (const id of ["week-sliders", "week-planner"]) {
+    document.getElementById(id).hidden = id !== viewId;
+  }
+  window.scrollTo(0, 0);
+  focusHeading(viewId);
+}
+
+function renderPlanner() {
+  const container = document.getElementById("week");
+  container.innerHTML = "";
+  for (const day of DAYS) {
+    container.appendChild(makeDayRow(day));
+  }
+  renderPlannerSummary();
+}
+
+// One row: the day's name, where the user lifts, and their other activities that day.
+function makeDayRow(day) {
+  const restTag = document.createElement("span");
+  restTag.className = "rest-tag";
+  restTag.textContent = "Rest day";
+
+  const name = document.createElement("div");
+  name.className = "day-name";
+  name.append(day, restTag);
+
+  const choices = document.createElement("div");
+  choices.className = "day-choices";
+  choices.append(makePlaceLine(day), makeActivityLine(day));
+
+  const row = document.createElement("div");
+  row.className = "day-row";
+  row.setAttribute("role", "group");
+  row.setAttribute("aria-label", DAY_NAMES[day]);
+  row.append(name, choices);
+  refreshDayRow(row, day);
+  return row;
+}
+
+// The "Weights" line: one button for each chosen place. Clicking the selected place again clears it.
+function makePlaceLine(day) {
+  const line = document.createElement("div");
+  line.className = "choice-line";
+  line.appendChild(makeLabel("Weights"));
+
+  for (const place of answers.places) {
+    const button = makeToggleButton(PLACE_ICONS[place], place, "place-button", () => {
+      const plan = draftWeek[day];
+      plan.place = plan.place === place ? null : place;
+      updateDayRow(day, button);
+    });
+    button.dataset.place = place;
+    line.appendChild(button);
+  }
+  return line;
+}
+
+// The "Other" line: one button for each other activity chosen.
+function makeActivityLine(day) {
+  const line = document.createElement("div");
+  line.className = "choice-line";
+  line.appendChild(makeLabel("Other"));
+
+  if (answers.activities.length === 0) {
+    const note = document.createElement("span");
+    note.className = "none-yet";
+    note.textContent = "No other activities chosen";
+    line.appendChild(note);
+    return line;
+  }
+
+  for (const activity of answers.activities) {
+    const chip = makeToggleButton(iconFor(activity), activity, "chip", () => {
+      toggleInList(draftWeek[day].activities, activity);
+      updateDayRow(day, chip);
+    });
+    chip.dataset.activity = activity;
+    line.appendChild(chip);
+  }
+  return line;
+}
+
+// After a click in the planner: show the day's new choices on its row, and update the summary.
+// Only the row changes, so the keyboard focus stays on the button that was clicked.
+function updateDayRow(day, clickedButton) {
+  refreshDayRow(clickedButton.closest(".day-row"), day);
+  renderPlannerSummary();
+}
+
+// Show a day's choices on its row: which buttons are on, and whether it is a rest day.
+function refreshDayRow(row, day) {
+  const plan = draftWeek[day];
+  for (const button of row.querySelectorAll("[data-place]")) {
+    setPressed(button, button.dataset.place === plan.place);
+  }
+  for (const chip of row.querySelectorAll("[data-activity]")) {
+    setPressed(chip, plan.activities.includes(chip.dataset.activity));
+  }
+  row.classList.toggle("is-rest", plan.place === null && plan.activities.length === 0);
+}
+
+// The box under the weekly planner, and whether the plan can be used.
+function renderPlannerSummary() {
+  const counts = countsFromWeek(draftWeek);
+  const sentences = [describeWeightDays(counts.daysAtPlace), ...describeDayPlan(draftWeek)];
+  fillSummary("planner-summary", "What goes into your plan", sentences);
+
+  const missing = missingLiftingDays(counts.daysAtPlace);
+  allowMovingOn("save-planner", "planner-next-hint", missing.length === 0, missing.join(" "));
+}
+
+
+// ---------- Putting the answers into sentences ----------
+
+// For example "Weight training: 3 days a week, 2 at the gym and 1 at home."
+function describeWeightDays(daysAtPlace) {
+  const total = totalWeightDays(daysAtPlace);
+  if (total === 0) {
+    return "Weight training: no days set yet.";
+  }
+  const placesWithDays = PLACES.filter((place) => daysAtPlace[place] > 0);
+  const where = placesWithDays.length === 1
+    ? PLACE_PHRASES[placesWithDays[0]]
+    : joinWords(placesWithDays.map((place) => `${daysAtPlace[place]} ${PLACE_PHRASES[place]}`));
+  return `Weight training: ${countWithWord(total, "day")} a week, ${where}.`;
+}
+
+// For example "Tennis: 2 days a week."
+function describeActivityCounts(daysForActivity) {
+  return answers.activities.map((activity) => {
+    const days = daysForActivity[activity];
+    return days > 0 ? `${activity}: ${countWithWord(days, "day")} a week.` : `${activity}: no days set yet.`;
+  });
+}
+
+// A weekly plan in sentences: which days have weights, the days of each activity,
+// the rest days, and each weight day that comes the day before another activity.
+function describeDayPlan(week) {
+  const sentences = [];
+
+  const weightDayPhrases = liftingDays(week).map((day) => `${DAY_NAMES[day]} ${PLACE_PHRASES[week[day].place]}`);
+  if (weightDayPhrases.length > 0) {
+    sentences.push(`Weights on ${joinWords(weightDayPhrases)}.`);
+  }
+
+  for (const activity of answers.activities) {
+    const activityDays = daysWithActivity(week, activity).map((day) => DAY_NAMES[day]);
+    const when = activityDays.length > 0 ? joinWords(activityDays) : "no day picked yet";
+    sentences.push(`${activity}: ${when}.`);
+  }
+
+  const rest = restDays(week).map((day) => DAY_NAMES[day]);
+  if (rest.length > 0) {
+    sentences.push(`Rest: ${joinWords(rest)}.`);
+  }
+
+  // Legs need to be fresh for another activity the next day.
+  for (const day of liftingDays(week)) {
+    const nextDayActivities = week[dayAfter(day)].activities;
+    if (nextDayActivities.length > 0) {
+      sentences.push(`${DAY_NAMES[day]} is the day before ${joinWords(nextDayActivities)}, so the plan will go easy on legs that day.`);
+    }
+  }
+  return sentences;
+}
+
+// Everything the user has said in steps 1 and 2, in sentences.
+function describeWeek() {
+  const counts = plannedCounts();
+  const places = joinWords(answers.places.map((place) => PLACE_PHRASES[place]));
+  const workoutLength = answers.minutes === null ? "no length picked yet" : `up to ${answers.minutes} minutes`;
+  const sentences = [
+    `Where you lift: ${places}.`,
+    describeWeightDays(counts.daysAtPlace),
+    `Each workout: ${workoutLength}.`,
+  ];
+  if (answers.usesDayPlan) {
+    sentences.push(...describeDayPlan(answers.week));
+  } else {
+    sentences.push(...describeActivityCounts(counts.daysForActivity));
+    sentences.push("Which days: chosen by the planner.");
+  }
+  return sentences;
+}
+
+
+// For example "At the gym: Dumbbells, Flat bench, Leg press, Treadmill and 3 more." or "At home: bodyweight only."
+function describeEquipment() {
+  return answers.places.map((place) => {
+    if (answers.bodyweightOnly[place]) {
+      return `${PLACE_LABELS[place]}: bodyweight only.`;
+    }
+    const names = answers.equipment[place];
+    const shown = names.slice(0, EQUIPMENT_NAMES_IN_SUMMARY);
+    const moreCount = names.length - shown.length;
+    const list = moreCount > 0 ? `${shown.join(", ")} and ${moreCount} more` : joinWords(shown);
+    return `${PLACE_LABELS[place]}: ${list}.`;
+  });
+}
+
+// A typed answer as one sentence: lines are joined with semicolons, and a final period is not doubled.
+function typedSentence(label, text) {
+  const oneLine = text.split(/\s*\n\s*/).join("; ").replace(/\.+$/, "");
+  return `${label}: ${oneLine}.`;
+}
+
+// The step 4 answers in sentences, in the order they are asked. The optional ones appear only when given.
+function describeAbout() {
+  const about = answers.about;
+  const sentences = [`Goal: ${about.goal}.`];
+  if (about.experience !== null) {
+    sentences.push(`Lifting experience: ${about.experience}.`);
+  }
+  if (about.recentWeights !== "") {
+    sentences.push(typedSentence("Recent weights", about.recentWeights));
+  }
+  if (about.pastSports !== "") {
+    sentences.push(typedSentence("Sports before", about.pastSports));
+  }
+  for (const { answer, label, unit } of Object.values(BODY_NUMBER_FIELDS)) {
+    if (about[answer] !== "") {
+      sentences.push(`${label}: ${about[answer]} ${unit}.`);
+    }
+  }
+  return sentences;
+}
+
+// The step 5 answer in sentences, for example "Pain or injury: Knee and Lower back." and the note when given.
+function describePain() {
+  const pain = answers.pain;
+  const sentences = [];
+  if (pain.nothingHurts) {
+    sentences.push("Pain or injury: nothing hurts.");
+  }
+  if (pain.places.length > 0) {
+    sentences.push(`Pain or injury: ${joinWords(pain.places)}.`);
+  }
+  if (pain.note !== "") {
+    sentences.push(typedSentence("Note", pain.note));
+  }
+  return sentences;
+}
+
+// Everything the user has said, in sentences: the week, the equipment, the goal, the background and any pain.
+function describeEverything() {
+  return [...describeWeek(), ...describeEquipment(), ...describeAbout(), ...describePain()];
+}
+
+
+// ---------- Step 3: equipment ----------
+
+// Show step 3 for the chosen places. The list on screen stays on its place, unless that place is no longer chosen.
+function renderEquipmentStep() {
+  const places = answers.places;
+  if (!places.includes(shownPlace)) {
+    shownPlace = places[0];
+  }
+  renderPlaceSwitch(places);
+  renderEquipmentGroups();
+  renderPhotoPreviews();
+  updateEquipmentChoices();
+}
+
+// One place: its name as a line. Two places: a button for each, to switch between their lists.
+function renderPlaceSwitch(places) {
+  const container = document.getElementById("place-switch");
+  container.innerHTML = "";
+  document.getElementById("other-place").hidden = places.length === 1;
+  if (places.length === 1) {
+    const line = document.createElement("p");
+    line.className = "place-only";
+    line.append(makeIconLabel(PLACE_ICONS[places[0]], PLACE_LABELS[places[0]]));
+    container.appendChild(line);
+    return;
+  }
+  for (const place of places) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "place-button";
+    button.dataset.place = place;
+    button.addEventListener("click", () => showPlaceList(place));
+    container.appendChild(button);
+  }
+}
+
+// After any change in step 3: the place buttons, the bodyweight button, and whether the user can move on.
+// The hint names each place that still has no equipment and no bodyweight only.
+function updateEquipmentChoices() {
+  updatePlaceSwitch();
+  setPressed(document.getElementById("bodyweight-only"), answers.bodyweightOnly[shownPlace]);
+
+  const placesMissing = answers.places.filter((place) => !hasEquipmentAnswer(place));
+  const where = joinWords(placesMissing.map((place) => PLACE_PHRASES[place]));
+  allowMovingOn("to-about", "equipment-next-hint", placesMissing.length === 0,
+    `Choose equipment or bodyweight only ${where}.`);
+}
+
+// A place is answered once it has a selected item or bodyweight only.
+function hasEquipmentAnswer(place) {
+  return answers.equipment[place].length > 0 || answers.bodyweightOnly[place];
+}
+
+// Write on each place button what is selected there, and mark the place on screen.
+function updatePlaceSwitch() {
+  for (const button of document.querySelectorAll("#place-switch .place-button")) {
+    const place = button.dataset.place;
+    const selected = answers.bodyweightOnly[place] ? "bodyweight only" : `${answers.equipment[place].length} selected`;
+    button.replaceChildren(makeIconLabel(PLACE_ICONS[place], `${PLACE_LABELS[place]} · ${selected}`));
+    setPressed(button, place === shownPlace);
+    if (place !== shownPlace) {
+      document.getElementById("other-place").textContent = `Choose equipment ${PLACE_PHRASES[place]}`;
+    }
+  }
+}
+
+// Switch the list on screen to another place.
+function showPlaceList(place) {
+  shownPlace = place;
+  updateEquipmentChoices();
+  renderEquipmentGroups();
+  renderPhotoPreviews();
+}
+
+// "I'll use bodyweight only" at the place on screen. Turning it on clears that place's selected items.
+function toggleBodyweightOnly() {
+  const isOn = !answers.bodyweightOnly[shownPlace];
+  answers.bodyweightOnly[shownPlace] = isOn;
+  if (isOn) {
+    answers.equipment[shownPlace] = [];
+    renderEquipmentGroups();
+  }
+  updateEquipmentChoices();
+}
+
+// A heading and a grid of cards for each group of equipment, for the place on screen.
+function renderEquipmentGroups() {
+  const container = document.getElementById("equipment-groups");
+  container.innerHTML = "";
+  for (const { group, items } of EQUIPMENT_GROUPS) {
+    const heading = document.createElement("h3");
+    heading.className = "group-heading";
+    heading.textContent = group;
+
+    const grid = document.createElement("div");
+    grid.className = "equipment-grid";
+    for (const item of items) {
+      grid.appendChild(makeEquipmentCard(item));
+    }
+    container.append(heading, grid);
+  }
+}
+
+// A card with one item's photo and name. Clicking it selects or unselects it at the place on screen.
+function makeEquipmentCard(item) {
+  const card = document.createElement("button");
+  card.type = "button";
+  card.className = "equipment-card";
+
+  const photo = document.createElement("img");
+  photo.src = item.photo;
+  photo.alt = "";            // the name under the photo says what it is
+  photo.loading = "lazy";
+
+  const name = document.createElement("span");
+  name.className = "equipment-name";
+  name.textContent = item.name;
+
+  const check = document.createElement("span");
+  check.className = "check";
+  check.setAttribute("aria-hidden", "true");
+  check.textContent = "✓";
+  card.append(photo, name, check);
+
+  setPressed(card, answers.equipment[shownPlace].includes(item.name));
+  card.addEventListener("click", () => {
+    toggleInList(answers.equipment[shownPlace], item.name);
+    const isSelected = answers.equipment[shownPlace].includes(item.name);
+    setPressed(card, isSelected);
+    // Selecting an item means the place is no longer bodyweight only.
+    if (isSelected) {
+      answers.bodyweightOnly[shownPlace] = false;
+    }
+    updateEquipmentChoices();
+  });
+  return card;
+}
+
+// Keep the photos the user picked for the place on screen. Nothing reads them until Gemini is connected.
+function addPhotos(event) {
+  const input = event.target;
+  for (const file of input.files) {
+    photosForPlace[shownPlace].push({ name: file.name, url: URL.createObjectURL(file) });
+  }
+  input.value = "";            // so the same photo can be picked again
+  renderPhotoPreviews();
+}
+
+// Show small copies of the photos added for the place on screen, with a line on what happens to them.
+function renderPhotoPreviews() {
+  const photos = photosForPlace[shownPlace];
+  const box = document.getElementById("photo-previews");
+  box.innerHTML = "";
+  for (const photo of photos) {
+    const preview = document.createElement("img");
+    preview.src = photo.url;
+    preview.alt = photo.name;
+    box.appendChild(preview);
+  }
+  box.hidden = photos.length === 0;
+  document.getElementById("photo-status").textContent = photos.length === 0
+    ? ""
+    : `${countWithWord(photos.length, "photo")} added ${PLACE_PHRASES[shownPlace]}. Gemini is not connected yet, so nothing is marked from them.`;
+}
+
+// The credits under the lists: for each photo, its page on Wikimedia Commons, its author and its license.
+function renderPhotoCredits() {
+  const list = document.getElementById("photo-credits");
+  for (const { items } of EQUIPMENT_GROUPS) {
+    for (const item of items) {
+      const line = document.createElement("li");
+      line.append(
+        `${item.name}: `,
+        makeLink(item.page, "photo"),
+        ` by ${item.author}, `,
+        makeLink(LICENSE_LINKS[item.license], item.license),
+      );
+      list.appendChild(line);
+    }
+  }
+}
+
+// A link that opens in a new tab.
+function makeLink(href, text) {
+  const link = document.createElement("a");
+  link.href = href;
+  link.textContent = text;
+  link.target = "_blank";
+  link.rel = "noopener";
+  return link;
+}
+
+
+// ---------- Step 4: goal and background ----------
+
+// Build step 4 once: the two sets of round buttons, the text boxes and the number boxes.
+function setupAboutStep() {
+  makeChoiceChips({
+    containerId: "goal-chips",
+    groupName: "goal",
+    options: GOALS,
+    isRequired: true,
+    labelFor: (goal) => goal,
+    onChoose: (goal) => {
+      answers.about.goal = goal;
+      updateAboutNext();
+    },
+  });
+  makeChoiceChips({
+    containerId: "experience-chips",
+    groupName: "experience",
+    options: EXPERIENCE_LEVELS,
+    isRequired: false,
+    labelFor: (level) => level,
+    onChoose: (level) => {
+      answers.about.experience = level;
+    },
+  });
+  for (const [inputId, answerName] of Object.entries(ABOUT_TEXT_FIELDS)) {
+    const input = document.getElementById(inputId);
+    input.maxLength = MAX_ANSWER_LENGTH;
+    input.addEventListener("input", () => {
+      answers.about[answerName] = input.value.trim();
+    });
+  }
+
+  for (const [inputId, { answer, min, max, step }] of Object.entries(BODY_NUMBER_FIELDS)) {
+    const input = document.getElementById(inputId);
+    input.min = String(min);
+    input.max = String(max);
+    input.step = step;
+    // A number outside the range turns the box red and is not kept.
+    input.addEventListener("input", () => {
+      answers.about[answer] = input.validity.valid ? input.value : "";
+    });
+  }
+}
+
+// "Next" works once a goal is chosen.
+function updateAboutNext() {
+  allowMovingOn("to-pain", "about-next-hint", answers.about.goal !== null, "Pick your main goal to move on.");
+}
+
+
+// ---------- Step 5: pain or injury ----------
+
+// Build step 5 once: "Nothing hurts", one button for each place that can hurt, and the optional note.
+// "Nothing hurts" and the places exclude each other; several places can be on at once.
+function setupPainStep() {
+  const container = document.getElementById("pain-chips");
+  const nothingButton = makeToggleButton("", NOTHING_HURTS, "chip", () => {
+    answers.pain.nothingHurts = true;
+    answers.pain.places = [];
+    showPainChoices();
+  });
+  container.appendChild(nothingButton);
+  for (const place of PAIN_PLACES) {
+    const button = makeToggleButton("", place, "chip", () => {
+      toggleInList(answers.pain.places, place);
+      answers.pain.nothingHurts = false;
+      showPainChoices();
+    });
+    button.dataset.place = place;
+    container.appendChild(button);
+  }
+
+  const note = document.getElementById("pain-note-input");
+  note.maxLength = MAX_ANSWER_LENGTH;
+  note.addEventListener("input", () => {
+    answers.pain.note = note.value.trim();
+    updatePainNext();
+  });
+}
+
+// Mark the pain buttons that are on, and check whether the plan can be made.
+function showPainChoices() {
+  for (const button of document.querySelectorAll("#pain-chips button")) {
+    const place = button.dataset.place;
+    const isOn = place ? answers.pain.places.includes(place) : answers.pain.nothingHurts;
+    setPressed(button, isOn);
+  }
+  updatePainNext();
+}
+
+// "Make my plan" works once the user clicked "Nothing hurts" or a place. "Somewhere else" also needs
+// the note, since the planner has nothing else to go on for it.
+function updatePainNext() {
+  const pain = answers.pain;
+  let missing = "";
+  if (!pain.nothingHurts && pain.places.length === 0) {
+    missing = 'Click "Nothing hurts" or a place that hurts to make your plan.';
+  } else if (pain.places.includes(SOMEWHERE_ELSE) && pain.note === "") {
+    missing = "Say in the note where it hurts.";
+  }
+  allowMovingOn("make-plan", "pain-next-hint", missing === "", missing);
+}
+
+
+// ---------- Step 6: the plan ----------
+
+// "Make my plan": send the answers. The planner writes the week, and a second agent checks it before it shows.
+function makePlan() {
+  requestPlan("/api/plan", { answers: answersForServer() }, "Your plan could not be made.");
+}
+
+// The answers in the shape the server reads. While the weekly planner is in use, answers.daysAtPlace and
+// answers.daysForActivity still hold the old slider numbers, so the day counts come from plannedCounts(),
+// the same numbers the summaries show.
+function answersForServer() {
+  const counts = plannedCounts();
+  return { ...answers, daysAtPlace: counts.daysAtPlace, daysForActivity: counts.daysForActivity };
+}
+
+// Ask the server for a plan, or for a change to the plan on screen, and show the plan it sends back.
+// "Make my plan" stays off while the server works, so the same plan is not asked for twice.
+async function requestPlan(url, body, failureText) {
+  showWaiting();
+  document.getElementById("make-plan").disabled = true;
+  const repeat = () => requestPlan(url, body, failureText);
+  const reply = await sendRequest(url, body, repeat, failureText);
+  // Turn "Make my plan" back on, unless a newer request is still running.
+  if (activeRequest === null) {
+    updatePainNext();
+  }
+  if (reply === null) {
+    return;
+  }
+  if (reply.status === "awaiting_approval" || reply.status === "needs_changes") {
+    renderPlan(reply);
+    focusHeading("step-plan");
+    return;
+  }
+  // For example "expired": the server no longer holds this plan, so sending the request again cannot help.
+  showFailure(reply.message || "Something went wrong. Make a new plan.", "", false);
+}
+
+// Send one request to the server and return its reply. A request that fails, or an "error" reply,
+// shows failureText with "Try again" and returns null. A request stopped by "Back" or by a newer
+// request also returns null, with no message.
+async function sendRequest(url, body, repeat, failureText) {
+  activeRequest?.abort();
+  const request = new AbortController();
+  activeRequest = request;
+  lastRequest = repeat;
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: request.signal,
+    });
+    if (!response.ok) {
+      throw new Error(`The server answered with error ${response.status}.`);
+    }
+    const reply = await response.json();
+    if (reply.status === "error") {
+      showFailure(failureText, reply.message || "", true);
+      return null;
+    }
+    return reply;
+  } catch (error) {
+    if (!request.signal.aborted) {
+      // fetch throws a TypeError when the server cannot be reached at all.
+      const detail = error instanceof TypeError ? "Could not reach the server." : error.message;
+      showFailure(failureText, detail, true);
+    }
+    return null;
+  } finally {
+    if (activeRequest === request) {
+      activeRequest = null;
+    }
+  }
+}
+
+// Hide the plan and any earlier message, and show the waiting line while the server works.
+function showWaiting() {
+  document.getElementById("plan-view").hidden = true;
+  document.getElementById("plan-error").hidden = true;
+  document.getElementById("working-text").textContent = WAITING_TEXT;
+  document.getElementById("plan-working").hidden = false;
+}
+
+// Show a plain message about what went wrong, with the server's own words under it when there are any.
+// "Try again" shows only when sending the same request again can help.
+function showFailure(text, detail, canTryAgain) {
+  document.getElementById("plan-working").hidden = true;
+  document.getElementById("plan-error-text").textContent = text;
+  const detailLine = document.getElementById("plan-error-detail");
+  detailLine.textContent = detail;
+  detailLine.hidden = detail === "";
+  document.getElementById("try-again").hidden = !canTryAgain;
+  document.getElementById("plan-error").hidden = false;
+}
+
+// "Try again": send the request that failed once more, exactly as before.
+function tryAgain() {
+  document.getElementById("plan-error").hidden = true;
+  lastRequest();
+}
+
+// Fill in the plan, top to bottom: the summary line, the week at a glance, why it looks this way,
+// each workout, the save button with the change box, and how the plan was made, folded at the end.
+// Show a plan: one just made, with the answers on this page, or a saved one, with the answers saved with it.
+function renderPlan(reply, shownAnswers = answersForServer()) {
+  runId = reply.run_id;
+  const plan = reply.plan;
+  const warningDays = daysNamedIn(reply.warnings);
+
+  document.getElementById("plan-summary").textContent = describePlanSummary(shownAnswers);
+  renderWeekTiles(plan.days, warningDays);
+  renderReasons(plan.notes, reply.warnings, plan.cautions);
+  renderWorkouts(plan.days, warningDays);
+  renderDecision(reply);
+  renderHowMade(reply);
+
+  document.getElementById("plan-working").hidden = true;
+  document.getElementById("plan-view").hidden = false;
+  setSavedMode(reply.status === "saved");
+}
+
+// The line under the heading, from answers in the shape the server reads (just sent, or saved with a plan),
+// for example "3 lifting days at the gym, up to 45 minutes each. Goal: build muscle."
+function describePlanSummary(sent) {
+  const goal = sent.about.goal.toLowerCase();
+  return `${describeLiftingDays(sent.daysAtPlace, sent.places)}, up to ${sent.minutes} minutes each. Goal: ${goal}.`;
+}
+
+// "3 lifting days at the gym", or with two places "2 lifting days at the gym and 1 at home".
+function describeLiftingDays(daysAtPlace, places) {
+  const [firstPlace, ...otherPlaces] = places.filter((place) => daysAtPlace[place] > 0);
+  const firstPart = `${countWithWord(daysAtPlace[firstPlace], "lifting day")} ${PLACE_PHRASES[firstPlace]}`;
+  const otherParts = otherPlaces.map((place) => `${daysAtPlace[place]} ${PLACE_PHRASES[place]}`);
+  return joinWords([firstPart, ...otherParts]);
+}
+
+// The plan's entry for one day. A day missing from the plan shows as a rest day.
+function findPlanDay(planDays, dayName) {
+  const found = planDays.find((entry) => entry.day === dayName);
+  return found || { day: dayName, activities: [], workout: null };
+}
+
+// The days the warnings name by their full name, for example Friday in "Friday has leg work ...".
+function daysNamedIn(warnings) {
+  const named = DAYS.filter((day) => warnings.some((warning) => warning.includes(DAY_NAMES[day])));
+  return new Set(named);
+}
+
+// A small mark: a check, a warning sign or a stop sign. Screen readers hear its word instead of the picture.
+function makeMark(kind) {
+  const mark = document.createElement("span");
+  mark.className = `mark mark-${kind}`;
+  mark.setAttribute("role", "img");
+  mark.setAttribute("aria-label", MARKS[kind].spoken);
+  mark.textContent = MARKS[kind].symbol;
+  return mark;
+}
+
+
+// ---------- Step 6: the week at a glance ----------
+
+// One tile for each day, Monday to Sunday.
+function renderWeekTiles(planDays, warningDays) {
+  const tiles = DAYS.map((dayName) => makeDayTile(findPlanDay(planDays, dayName), warningDays.has(dayName)));
+  document.getElementById("week-tiles").replaceChildren(...tiles);
+}
+
+// One day's tile. A lifting day shows its focus, each other activity shows with its picture,
+// a day with both shows both, and a day with neither says "Rest".
+function makeDayTile(day, hasWarning) {
+  const kind = tileKind(day);
+  const tile = document.createElement("li");
+  tile.className = `day-tile ${kind}`;
+  tile.appendChild(makeTileLine("tile-day", day.day));
+  if (day.workout) {
+    tile.appendChild(makeTileLine("tile-focus", day.workout.focus));
+  }
+  for (const activity of day.activities) {
+    tile.appendChild(makeTileLine("tile-activity", makeIconLabel(iconFor(activity), activity)));
+  }
+  if (kind === "is-rest") {
+    tile.appendChild(makeTileLine("tile-rest", "Rest"));
+  }
+  if (hasWarning) {
+    tile.appendChild(makeMark("warning"));
+  }
+  return tile;
+}
+
+// How a tile looks: tinted for a lifting day (with or without another activity),
+// outlined for a day with another activity only, plain grey for a rest day.
+function tileKind(day) {
+  if (day.workout) {
+    return "is-lifting";
+  }
+  if (day.activities.length > 0) {
+    return "is-activity";
+  }
+  return "is-rest";
+}
+
+// One line inside a day tile: a text, or a picture with a name. The space after it does not show;
+// it keeps the lines apart for screen readers.
+function makeTileLine(className, content) {
+  const line = document.createElement("span");
+  line.className = className;
+  line.append(content, " ");
+  return line;
+}
+
+
+// ---------- Step 6: why the week looks this way ----------
+
+// The planner's reasons, then the warnings, then the signs to stop and get help. Each is said once,
+// here only. The section hides when there is nothing to say.
+function renderReasons(notes, warnings, cautions) {
+  const rows = [
+    ...notes.map((text) => makeReasonRow("reason", text)),
+    ...warnings.map((text) => makeReasonRow("warning", text)),
+    ...cautions.map((text) => makeReasonRow("stop", text)),
+  ];
+  document.getElementById("reason-list").replaceChildren(...rows);
+  document.getElementById("reasons").hidden = rows.length === 0;
+}
+
+// One row: its mark, then the sentence.
+function makeReasonRow(kind, text) {
+  const sentence = document.createElement("span");
+  sentence.textContent = text;
+  const row = document.createElement("li");
+  row.className = "reason";
+  row.append(makeMark(kind), sentence);
+  return row;
+}
+
+
+// ---------- Step 6: each workout ----------
+
+// One folded section for each lifting day, in week order. The first one starts open, the others folded.
+function renderWorkouts(planDays, warningDays) {
+  const showStartWeight = planHasStartWeights(planDays);
+  const workoutDays = DAYS.map((dayName) => findPlanDay(planDays, dayName)).filter((day) => day.workout);
+  const sections = workoutDays.map((day) => makeWorkoutSection(day, warningDays.has(day.day), showStartWeight));
+  if (sections.length > 0) {
+    sections[0].open = true;
+  }
+  document.getElementById("workout-days").replaceChildren(...sections);
+}
+
+// True when any exercise in the plan has a start weight. Only then do the tables get a "Start weight" column.
+function planHasStartWeights(planDays) {
+  return planDays.some((day) => day.workout && day.workout.exercises.some((entry) => entry.start_weight !== ""));
+}
+
+// A lifting day as a folded section. Its header says "Monday · Full body" and about how long it takes,
+// with the place when the user lifts at two places, and a warning mark when a warning names the day.
+function makeWorkoutSection(day, hasWarning, showStartWeight) {
+  const workout = day.workout;
+  const title = document.createElement("strong");
+  title.textContent = `${DAY_NAMES[day.day]} · ${workout.focus}`;
+
+  const length = document.createElement("span");
+  length.className = "workout-length";
+  length.textContent = describeWorkoutLength(workout);
+
+  // The spaces between the parts do not show; they keep the words apart for screen readers.
+  const header = document.createElement("summary");
+  header.append(title, " ", length);
+  if (hasWarning) {
+    header.append(" ", makeMark("warning"));
+  }
+
+  const body = document.createElement("div");
+  body.className = "fold-body";
+  body.appendChild(makeExerciseTable(workout.exercises, showStartWeight));
+
+  const section = document.createElement("details");
+  section.className = "fold";
+  section.append(header, body);
+  return section;
+}
+
+// "about 41 minutes", followed by "at the gym" or "at home" when the user lifts at two places.
+function describeWorkoutLength(workout) {
+  const length = `about ${workout.minutes} minutes`;
+  if (answers.places.length > 1) {
+    return `${length} ${PLACE_PHRASES[workout.place]}`;
+  }
+  return length;
+}
+
+// A day's exercises as numbered rows: number, exercise, equipment, sets × reps, and the start weight
+// when the plan has any.
+function makeExerciseTable(exercises, showStartWeight) {
+  const table = document.createElement("table");
+  table.className = "exercise-table";
+  addColumnTitles(table, showStartWeight);
+
+  const body = table.createTBody();
+  exercises.forEach((entry, position) => {
+    const row = body.insertRow();
+    addCell(row, "number", makeNumberCircle(position + 1));
+    addCell(row, "exercise-name", entry.exercise);
+    addCell(row, "equipment", entry.equipment);
+    addCell(row, "sets-reps", entry.sets_reps);
+    if (showStartWeight) {
+      addStartWeightCell(row, entry);
+    }
+  });
+
+  // On a middle-sized screen a wide table scrolls sideways inside its box, not the whole page.
+  const scrollBox = document.createElement("div");
+  scrollBox.className = "table-scroll";
+  scrollBox.appendChild(table);
+  return scrollBox;
+}
+
+// The column titles. The number column has no title on screen; screen readers hear "Number".
+function addColumnTitles(table, showStartWeight) {
+  const numberTitle = document.createElement("span");
+  numberTitle.className = "visually-hidden";
+  numberTitle.textContent = "Number";
+  const titles = [numberTitle, "Exercise", "Equipment", "Sets × reps"];
+  if (showStartWeight) {
+    titles.push("Start weight");
+  }
+
+  const row = table.createTHead().insertRow();
+  for (const title of titles) {
+    const cell = document.createElement("th");
+    cell.scope = "col";
+    cell.append(title);
+    row.appendChild(cell);
+  }
+}
+
+// Add a cell with the given class and content to a table row, and return the cell.
+function addCell(row, className, content) {
+  const cell = row.insertCell();
+  cell.className = className;
+  cell.append(content);
+  return cell;
+}
+
+// An exercise's number in a small teal circle.
+function makeNumberCircle(number) {
+  const circle = document.createElement("span");
+  circle.className = "number-circle";
+  circle.textContent = number;
+  return circle;
+}
+
+// The start weight, and under it in small text the user's own words it came from.
+// The cell stays empty for an exercise without a start weight.
+function addStartWeightCell(row, entry) {
+  const cell = addCell(row, "start-weight", entry.start_weight);
+  if (entry.start_weight !== "" && entry.weight_from !== "") {
+    const source = document.createElement("small");
+    source.className = "weight-from";
+    source.textContent = `from your note: ${entry.weight_from}`;
+    cell.appendChild(source);
+  }
+}
+
+
+// ---------- Step 6: how the plan was made (folded at the end) ----------
+
+// What the critic did, the guides the planner read, the program the plan started from, and the user's answers.
+function renderHowMade(reply) {
+  const criticNote = document.getElementById("critic-note");
+  criticNote.textContent = reply.critic_note;
+  criticNote.hidden = reply.critic_note === "";
+
+  const guides = reply.guides_read.length > 0 ? joinWords(reply.guides_read.map(shortName)) : "none";
+  document.getElementById("guides-read").textContent = `Guides read: ${guides}.`;
+
+  renderProgram(reply.program, reply.programs_found);
+  // A saved plan leaves out this recap: the answers on this page may not be the ones it was made from.
+  if (reply.status !== "saved") {
+    fillSummary("plan-inputs", "Your answers", describeEverything());
+  }
+}
+
+// A guide's readable name: "goals/build-muscle.md" becomes "build muscle".
+function shortName(path) {
+  return path.split("/").pop().replace(/\.md$/, "").replaceAll("-", " ");
+}
+
+// The program from Liftosaur's free library that the plan started from, with the changes made for the user.
+// Without one: a line saying the plan was built from the guides, then the programs that fit, if any.
+function renderProgram(program, programsFound) {
+  const line = document.getElementById("program-line");
+  const fittingLine = document.getElementById("programs-found");
+  if (program) {
+    line.replaceChildren(...describeProgramStart(program));
+    fillList("program-changes", program.changes);
+    fittingLine.hidden = true;
+    return;
+  }
+  // When programs fit but none was used, saying "No program fit" would contradict "Programs that fit".
+  line.textContent = programsFound.length === 0
+    ? "No program from Liftosaur's free library fit this user, so the plan was built from the guides."
+    : "No program from Liftosaur's free library was used, so the plan was built from the guides.";
+  fillList("program-changes", []);
+  fittingLine.textContent = `Programs that fit: ${joinWords(programsFound)}.`;
+  fittingLine.hidden = programsFound.length === 0;
+}
+
+// "Started from Fierce 5 by davisj3537", the name linked to the program's page,
+// ending in ", with these changes:" when the planner changed it for the user.
+function describeProgramStart(program) {
+  const name = program.link ? makeLink(program.link, program.name) : program.name;
+  const author = program.author ? ` by ${program.author}` : "";
+  const ending = program.changes.length > 0 ? ", with these changes:" : ".";
+  return ["Started from ", name, author, ending];
+}
+
+// Fill a list on the page with one item for each text. An empty list is hidden.
+function fillList(listId, texts) {
+  const list = document.getElementById(listId);
+  list.innerHTML = "";
+  for (const text of texts) {
+    const item = document.createElement("li");
+    item.textContent = text;
+    list.appendChild(item);
+  }
+  list.hidden = texts.length === 0;
+}
+
+
+// ---------- Step 6: save, or ask for a change ----------
+
+// The save button and the change box for a new plan. A plan that still has problems lists them at the top,
+// and "Save this plan" is hidden until a change fixes them.
+function renderDecision(reply) {
+  resetDecision();
+  const needsChanges = reply.status === "needs_changes";
+  fillList("problem-list", needsChanges ? reply.must_fix : []);
+  document.getElementById("plan-problems").hidden = !needsChanges;
+  document.getElementById("save-plan").hidden = needsChanges;
+}
+
+// Put the save button, the change box and the line under them back to how they start.
+function resetDecision() {
+  const saveButton = document.getElementById("save-plan");
+  saveButton.textContent = "Save this plan";
+  saveButton.disabled = false;
+  document.getElementById("change-form").hidden = false;
+  document.getElementById("change-input").value = "";
+  showDecisionStatus("", false);
+}
+
+// The line under the save button and the change box. A message that needs attention shows in red.
+function showDecisionStatus(text, needsAttention) {
+  const status = document.getElementById("decision-status");
+  status.textContent = text;
+  status.classList.toggle("warning", needsAttention);
+}
+
+// "Save this plan": ask the server to save the plan on screen. "Saved" shows only when the server says so.
+async function savePlan() {
+  const saveButton = document.getElementById("save-plan");
+  saveButton.disabled = true;
+  document.getElementById("plan-error").hidden = true;
+  showDecisionStatus("Saving…", false);
+  const body = { run_id: runId, save: true };
+  const reply = await sendRequest("/api/decision", body, savePlan, "Your plan could not be saved.");
+  if (reply === null) {
+    saveButton.disabled = false;
+    showDecisionStatus("", false);
+    return;
+  }
+  if (reply.status === "saved") {
+    saveButton.textContent = "Saved ✓";
+    showDecisionStatus("Saved to your account. It is the first thing you will see next time.", false);
+    loadSavedPlans();
+  } else {
+    // "not_saved", "expired" or "needs_changes": saving this plan again cannot work, so the button stays off.
+    showDecisionStatus(reply.message || "The plan was not saved. Make a new plan to try again.", true);
+  }
+  // Once the plan is saved, or the server no longer holds it, it cannot be changed any more.
+  // A plan that still fails a check keeps the change box, since a change is what it needs.
+  document.getElementById("change-form").hidden = reply.status !== "needs_changes";
+}
+
+// "Ask for this change": send the typed change. The planner rewrites the plan, it is checked again,
+// and the new plan replaces the one on screen.
+function askForChange(event) {
+  event.preventDefault();
+  const input = document.getElementById("change-input");
+  const change = input.value.trim();
+  if (change === "") {
+    input.focus();
+    return;
+  }
+  requestPlan("/api/decision", { run_id: runId, save: false, change }, "Your change could not be made.");
+}
+
+
+// ---------- Saved plans ----------
+
+// The signed-in user's saved plans, newest first, as the server sent them.
+let savedPlans = [];
+
+// Ask the server for a JSON reply. Null when the request fails, so the page can go on without it.
+async function getJson(url, method = "GET") {
+  try {
+    const response = await fetch(url, { method });
+    return response.ok ? await response.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+// Show who is signed in on the live site. On this computer there is no sign-in, so nothing shows.
+async function showSignedIn() {
+  const reply = await getJson("/api/me");
+  if (reply && reply.signed_in) {
+    const line = document.getElementById("signed-in");
+    line.textContent = `Signed in as ${reply.email}`;
+    line.hidden = false;
+  }
+}
+
+// Read the user's saved plans. A failure leaves the list empty, so the page still works.
+async function loadSavedPlans() {
+  const reply = await getJson("/api/plans");
+  savedPlans = reply ? reply.plans : [];
+}
+
+// A saved plan as it was saved, with no save or change controls.
+function showSavedPlan(index) {
+  const record = savedPlans[index];
+  renderPlan({ ...record.view, status: "saved", run_id: null }, record.answers);
+  document.getElementById("saved-when").textContent = `Saved ${describeSavedTime(record.saved_at)}.`;
+  fillSavedChoice(index);
+  showStep("step-plan");
+}
+
+// For example "Dec 8, 9:05 PM", in the user's own time zone.
+function describeSavedTime(isoTime) {
+  return new Date(isoTime).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+// The menu of saved plans, shown only when there is more than one.
+function fillSavedChoice(selected) {
+  const options = savedPlans.map((record, index) => {
+    const label = `${describeSavedTime(record.saved_at)}: ${describePlanSummary(record.answers)}`;
+    return new Option(label, index, false, index === selected);
+  });
+  document.getElementById("saved-choice").replaceChildren(...options);
+  document.getElementById("saved-choice-field").hidden = savedPlans.length < 2;
+}
+
+// A saved plan is read-only: the saved bar shows; the save and change controls, Back and the answers recap hide.
+function setSavedMode(isSaved) {
+  document.getElementById("saved-bar").hidden = !isSaved;
+  document.querySelector("#step-plan .decision").hidden = isSaved;
+  document.getElementById("back-to-pain").hidden = isSaved;
+  document.getElementById("plan-inputs").hidden = isSaved;
+}
+
+// "Delete my saved plans": after the user confirms, delete them all and go back to the welcome.
+async function deleteSavedPlans() {
+  if (!confirm("Delete all your saved plans? This cannot be undone.")) {
+    return;
+  }
+  const reply = await getJson("/api/plans", "DELETE");
+  if (reply === null) {
+    document.getElementById("saved-when").textContent = "Your saved plans could not be deleted. Try again.";
+    return;
+  }
+  savedPlans = [];
+  showStep(WELCOME);
+}
+
+// Start: a returning user sees their latest saved plan first; anyone else sees the welcome.
+async function start() {
+  showStep(WELCOME);
+  showSignedIn();
+  await loadSavedPlans();
+  if (savedPlans.length > 0) {
+    showSavedPlan(0);
+  }
+}
+
+
+// ---------- Moving between steps ----------
+
+// The welcome comes first and has no number; the numbered steps follow, in the order of the progress line.
+const WELCOME = "step-welcome";
+const NUMBERED_STEPS = ["step-place", "step-week", "step-equipment", "step-about", "step-pain", "step-plan"];
+
+// Show one step and mark it in the progress line: steps before it as done, this one as current.
+// The progress line is hidden on the welcome.
+function showStep(stepId) {
+  for (const id of [WELCOME, ...NUMBERED_STEPS]) {
+    document.getElementById(id).hidden = id !== stepId;
+  }
+  document.querySelector(".progress").hidden = stepId === WELCOME;
+
+  const current = NUMBERED_STEPS.indexOf(stepId);
+  document.querySelectorAll(".progress li").forEach((item, position) => {
+    item.classList.toggle("done", position < current);
+    if (position === current) {
+      item.setAttribute("aria-current", "step");
+    } else {
+      item.removeAttribute("aria-current");
+    }
+  });
+  window.scrollTo(0, 0);
+}
+
+document.getElementById("add-activity-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  addOwnActivity();
+});
+
+document.getElementById("start").addEventListener("click", () => {
+  showStep("step-place");
+  focusHeading("step-place");
+});
+document.getElementById("back-to-welcome").addEventListener("click", () => {
+  showStep(WELCOME);
+  focusHeading(WELCOME);
+});
+document.getElementById("to-week").addEventListener("click", () => {
+  renderWeekStep();
+  showStep("step-week");
+  focusHeading("week-sliders");
+});
+document.getElementById("back-to-place").addEventListener("click", () => {
+  showStep("step-place");
+  focusHeading("step-place");
+});
+// An activity typed but not yet added is added on the way to step 3.
+document.getElementById("to-equipment").addEventListener("click", () => {
+  addOwnActivity();
+  renderEquipmentStep();
+  showStep("step-equipment");
+  focusHeading("step-equipment");
+});
+document.getElementById("back-to-week").addEventListener("click", () => {
+  renderWeekStep();
+  showStep("step-week");
+  focusHeading("week-sliders");
+});
+
+document.getElementById("to-about").addEventListener("click", () => {
+  updateAboutNext();
+  showStep("step-about");
+  focusHeading("step-about");
+});
+document.getElementById("back-to-equipment").addEventListener("click", () => {
+  renderEquipmentStep();
+  showStep("step-equipment");
+  focusHeading("step-equipment");
+});
+document.getElementById("to-pain").addEventListener("click", () => {
+  updatePainNext();
+  showStep("step-pain");
+  focusHeading("step-pain");
+});
+document.getElementById("back-to-about").addEventListener("click", () => {
+  showStep("step-about");
+  focusHeading("step-about");
+});
+document.getElementById("make-plan").addEventListener("click", () => {
+  showStep("step-plan");
+  focusHeading("step-plan");
+  makePlan();
+});
+// Leaving step 6 stops a request still running, so its plan does not appear later.
+document.getElementById("back-to-pain").addEventListener("click", () => {
+  activeRequest?.abort();
+  showStep("step-pain");
+  focusHeading("step-pain");
+});
+
+document.getElementById("open-planner").addEventListener("click", openPlanner);
+document.getElementById("edit-planner").addEventListener("click", openPlanner);
+document.getElementById("cancel-planner").addEventListener("click", closePlanner);
+document.getElementById("save-planner").addEventListener("click", useDayPlan);
+document.getElementById("clear-planner").addEventListener("click", clearDayPlan);
+
+document.getElementById("upload-photos").addEventListener("click", () => {
+  document.getElementById("photo-input").click();
+});
+document.getElementById("photo-input").addEventListener("change", addPhotos);
+document.getElementById("bodyweight-only").addEventListener("click", toggleBodyweightOnly);
+document.getElementById("other-place").addEventListener("click", () => {
+  const button = document.querySelector('#place-switch [aria-pressed="false"]');
+  showPlaceList(button.dataset.place);
+  button.focus();
+});
+document.getElementById("save-plan").addEventListener("click", savePlan);
+document.getElementById("change-form").addEventListener("submit", askForChange);
+document.getElementById("try-again").addEventListener("click", tryAgain);
+document.getElementById("new-plan").addEventListener("click", () => showStep("step-place"));
+document.getElementById("delete-plans").addEventListener("click", deleteSavedPlans);
+document.getElementById("saved-choice").addEventListener("change", (event) => showSavedPlan(Number(event.target.value)));
+document.getElementById("change-input").maxLength = MAX_ANSWER_LENGTH;
+
+setupPlaceStep();
+setupWeekStep();
+setupAboutStep();
+setupPainStep();
+renderPhotoCredits();
+start();
+</script>
+</body>
+</html>

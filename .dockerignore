@@ -1,0 +1,6 @@
+.venv/
+.venv.nosync/
+__pycache__/
+.git/
+.env
+.DS_Store
