@@ -8,8 +8,6 @@
 """
 
 # ---------- Setup ----------
-import json
-
 from agents import Agent, ModelSettings, RunContextWrapper, Runner, RunResult, function_tool, set_tracing_disabled
 from agents.extensions.models.litellm_model import LitellmModel
 
@@ -177,6 +175,14 @@ async def review(ctx: PlanContext) -> None:
     ctx.warnings = code_warnings + ([] if verdict.passes else verdict.problems)
 
 
+def critic_note(revisions: int, first_reasons: list[str]) -> str:
+    """One line for the page saying what the critic did."""
+    if revisions == 0:
+        return "The critic (code checks and a second AI) passed the first draft."
+    times = "once" if revisions == 1 else f"{revisions} times"
+    return f"The critic (code checks and a second AI) sent the plan back {times}. First reason: {first_reasons[0]}"
+
+
 async def write_and_check(ctx: PlanContext, request: str) -> None:
     """Write a draft, check it, and send it back with the reasons at most MAX_REVISIONS times."""
     conversation = [{"role": "user", "content": request}]
@@ -193,14 +199,6 @@ async def write_and_check(ctx: PlanContext, request: str) -> None:
         feedback = "The critic sent the plan back. Fix these problems and keep the rest:\n- " + "\n- ".join(reasons)
         conversation = draft.to_input_list() + [{"role": "user", "content": feedback}]
     ctx.critic_note = critic_note(ctx.revisions, first_reasons)
-
-
-def critic_note(revisions: int, first_reasons: list[str]) -> str:
-    """One line for the page saying what the critic did."""
-    if revisions == 0:
-        return "The critic (code checks and a second AI) passed the first draft."
-    times = "once" if revisions == 1 else f"{revisions} times"
-    return f"The critic (code checks and a second AI) sent the plan back {times}. First reason: {first_reasons[0]}"
 
 
 def change_request(ctx: PlanContext, change: str) -> str:

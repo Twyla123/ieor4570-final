@@ -94,6 +94,7 @@ def fitting_programs(answers: Answers) -> list[dict]:
     """
     goals = PROGRAM_GOALS.get(answers.about.goal, set())
     lifting_days = sum(answers.daysAtPlace.get(place, 0) for place in answers.places)
+    # An unanswered experience question counts as new to lifting, the safest level.
     hardest = EXPERIENCE_LEVELS.index(HARDEST_LEVEL.get(answers.about.experience, "less_than_3_months"))
     fits = [
         program for program in PROGRAM_INDEX.values()

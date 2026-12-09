@@ -121,7 +121,8 @@
     .primary:hover:not(:disabled) { background: var(--teal-dark); border-color: var(--teal-dark); }
     .primary:disabled { background: #a9c9c3; border-color: #a9c9c3; cursor: not-allowed; }
     .secondary { background: #fff; border: 1.5px solid var(--border); color: var(--text); }
-    .secondary:hover { border-color: var(--teal); color: var(--teal); }
+    .secondary:hover:not(:disabled) { border-color: var(--teal); color: var(--teal); }
+    .secondary:disabled { cursor: not-allowed; opacity: 0.55; }
     .link-button {
       min-height: 44px; padding: 10px 4px;
       background: none; border: none; cursor: pointer;
@@ -2181,7 +2182,7 @@ function renderPlan(reply, shownAnswers = answersForServer()) {
   document.getElementById("plan-summary").textContent = describePlanSummary(shownAnswers);
   renderWeekTiles(plan.days, warningDays);
   renderReasons(plan.notes, reply.warnings, plan.cautions);
-  renderWorkouts(plan.days, warningDays);
+  renderWorkouts(plan.days, warningDays, shownAnswers.places);
   renderDecision(reply);
   renderHowMade(reply);
 
@@ -2308,10 +2309,11 @@ function makeReasonRow(kind, text) {
 // ---------- Step 6: each workout ----------
 
 // One folded section for each lifting day, in week order. The first one starts open, the others folded.
-function renderWorkouts(planDays, warningDays) {
+// places are the places in the answers shown with this plan.
+function renderWorkouts(planDays, warningDays, places) {
   const showStartWeight = planHasStartWeights(planDays);
   const workoutDays = DAYS.map((dayName) => findPlanDay(planDays, dayName)).filter((day) => day.workout);
-  const sections = workoutDays.map((day) => makeWorkoutSection(day, warningDays.has(day.day), showStartWeight));
+  const sections = workoutDays.map((day) => makeWorkoutSection(day, warningDays.has(day.day), showStartWeight, places));
   if (sections.length > 0) {
     sections[0].open = true;
   }
@@ -2325,14 +2327,14 @@ function planHasStartWeights(planDays) {
 
 // A lifting day as a folded section. Its header says "Monday · Full body" and about how long it takes,
 // with the place when the user lifts at two places, and a warning mark when a warning names the day.
-function makeWorkoutSection(day, hasWarning, showStartWeight) {
+function makeWorkoutSection(day, hasWarning, showStartWeight, places) {
   const workout = day.workout;
   const title = document.createElement("strong");
   title.textContent = `${DAY_NAMES[day.day]} · ${workout.focus}`;
 
   const length = document.createElement("span");
   length.className = "workout-length";
-  length.textContent = describeWorkoutLength(workout);
+  length.textContent = describeWorkoutLength(workout, places);
 
   // The spaces between the parts do not show; they keep the words apart for screen readers.
   const header = document.createElement("summary");
@@ -2352,9 +2354,9 @@ function makeWorkoutSection(day, hasWarning, showStartWeight) {
 }
 
 // "about 41 minutes", followed by "at the gym" or "at home" when the user lifts at two places.
-function describeWorkoutLength(workout) {
+function describeWorkoutLength(workout, places) {
   const length = `about ${workout.minutes} minutes`;
-  if (answers.places.length > 1) {
+  if (places.length > 1) {
     return `${length} ${PLACE_PHRASES[workout.place]}`;
   }
   return length;
@@ -2516,9 +2518,15 @@ function resetDecision() {
   const saveButton = document.getElementById("save-plan");
   saveButton.textContent = "Save this plan";
   saveButton.disabled = false;
+  setChangeAllowed(true);
   document.getElementById("change-form").hidden = false;
   document.getElementById("change-input").value = "";
   showDecisionStatus("", false);
+}
+
+// Turn "Ask for this change" on or off. It is off while a save is on its way, so the plan is not changed mid-save.
+function setChangeAllowed(allowed) {
+  document.querySelector("#change-form button").disabled = !allowed;
 }
 
 // The line under the save button and the change box. A message that needs attention shows in red.
@@ -2532,10 +2540,12 @@ function showDecisionStatus(text, needsAttention) {
 async function savePlan() {
   const saveButton = document.getElementById("save-plan");
   saveButton.disabled = true;
+  setChangeAllowed(false);
   document.getElementById("plan-error").hidden = true;
   showDecisionStatus("Saving…", false);
   const body = { run_id: runId, save: true };
   const reply = await sendRequest("/api/decision", body, savePlan, "Your plan could not be saved.");
+  setChangeAllowed(true);
   if (reply === null) {
     saveButton.disabled = false;
     showDecisionStatus("", false);
@@ -2632,17 +2642,32 @@ function setSavedMode(isSaved) {
 }
 
 // "Delete my saved plans": after the user confirms, delete them all and go back to the welcome.
+// Both buttons on the saved bar are off until the server answers, so the delete is sent once.
 async function deleteSavedPlans() {
   if (!confirm("Delete all your saved plans? This cannot be undone.")) {
     return;
   }
+  setSavedButtonsAllowed(false);
   const reply = await getJson("/api/plans", "DELETE");
+  setSavedButtonsAllowed(true);
   if (reply === null) {
     document.getElementById("saved-when").textContent = "Your saved plans could not be deleted. Try again.";
     return;
   }
   savedPlans = [];
   showStep(WELCOME);
+}
+
+// Turn "Make a new plan" and "Delete my saved plans" on or off.
+function setSavedButtonsAllowed(allowed) {
+  document.getElementById("new-plan").disabled = !allowed;
+  document.getElementById("delete-plans").disabled = !allowed;
+}
+
+// "Make a new plan": leave the saved plan, so its date, menu and Delete button do not stay on while the new one is made.
+function startNewPlan() {
+  setSavedMode(false);
+  showStep("step-place");
 }
 
 // Start: a returning user sees their latest saved plan first; anyone else sees the welcome.
@@ -2767,7 +2792,7 @@ document.getElementById("other-place").addEventListener("click", () => {
 document.getElementById("save-plan").addEventListener("click", savePlan);
 document.getElementById("change-form").addEventListener("submit", askForChange);
 document.getElementById("try-again").addEventListener("click", tryAgain);
-document.getElementById("new-plan").addEventListener("click", () => showStep("step-place"));
+document.getElementById("new-plan").addEventListener("click", startNewPlan);
 document.getElementById("delete-plans").addEventListener("click", deleteSavedPlans);
 document.getElementById("saved-choice").addEventListener("change", (event) => showSavedPlan(Number(event.target.value)));
 document.getElementById("change-input").maxLength = MAX_ANSWER_LENGTH;

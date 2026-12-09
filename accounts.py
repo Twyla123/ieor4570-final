@@ -24,8 +24,8 @@ IAP_ISSUER = "https://cloud.google.com/iap"
 IAP_KEYS_URL = "https://www.gstatic.com/iap/verify/public_key"  # Google's public keys for IAP's signed notes
 # Who the note must be written for: "/projects/NUMBER/locations/REGION/services/NAME", set on Cloud Run.
 IAP_AUDIENCE = os.environ.get("IAP_AUDIENCE") or None
-STAND_IN_USER = {"id": "stand-in-user", "email": "stand-in user on this computer"}
-MAX_PLANS_LISTED = 20
+STAND_IN_USER = {"id": "stand-in-user", "email": "stand-in user on this computer"}  # everyone, on this computer
+MAX_PLANS_LISTED = 20  # the most saved plans the page lists, newest first
 
 ON_CLOUD_RUN = "K_SERVICE" in os.environ  # Cloud Run sets K_SERVICE; this computer does not
 

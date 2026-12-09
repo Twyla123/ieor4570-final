@@ -90,6 +90,21 @@ def error_reply(error: Exception) -> dict:
     """Show a failed model call on the page instead of a server error."""
     return {"status": "error", "message": f"{type(error).__name__}: {str(error)[:300]}"}
 
+async def save(run_id: str, entry: Pending) -> dict:
+    """Save a waiting plan once. It leaves the waiting list before the save starts, so a second click
+    finds nothing to save; it goes back only if the save failed before anything was written."""
+    if entry.paused is None:
+        return {"status": "needs_changes", "message": "This plan still fails a check. Ask for a change first."}
+    del pending[run_id]
+    try:
+        saved = await planner.save_after_approval(entry.ctx, entry.paused)
+    except Exception as error:
+        if entry.ctx.saved_plan is not None:
+            return {"status": "saved"}  # the plan was written; only the model's closing sentence failed
+        pending[run_id] = entry
+        return error_reply(error)
+    return {"status": "saved" if saved else "not_saved"}
+
 
 # ---------- Routes ----------
 
@@ -138,14 +153,12 @@ async def decide(body: DecisionRequest, request: Request):
     entry = pending.get(body.run_id)
     if entry is None or entry.ctx.user_id != user["id"]:  # a plan can be decided only by the user who asked for it
         return {"status": "expired", "message": "This plan is no longer waiting. Make a new plan."}
+    if body.save:
+        return await save(body.run_id, entry)
+    # The plan on screen can no longer be approved: only the rewritten plan, once checked, can be saved.
+    entry.paused = None
+    entry.ctx.revisions = 0
     try:
-        if body.save:
-            if entry.paused is None:
-                return {"status": "needs_changes", "message": "This plan still fails a check. Ask for a change first."}
-            saved = await planner.save_after_approval(entry.ctx, entry.paused)
-            del pending[body.run_id]
-            return {"status": "saved" if saved else "not_saved"}
-        entry.ctx.revisions = 0
         await planner.write_and_check(entry.ctx, planner.change_request(entry.ctx, body.change.strip()))
         entry.paused = await check_and_pause(entry.ctx)
     except Exception as error:
@@ -153,8 +166,8 @@ async def decide(body: DecisionRequest, request: Request):
     return plan_reply(body.run_id, entry)
 
 
+
 if __name__ == "__main__":
-    # Cloud Run sets K_SERVICE and PORT, and needs 0.0.0.0. Anywhere else the server answers only this computer.
-    on_cloud_run = "K_SERVICE" in os.environ
+    # Cloud Run sets PORT and needs 0.0.0.0. Anywhere else the server answers only this computer.
     port = int(os.environ.get("PORT", 8000))
-    uvicorn.run(app, host="0.0.0.0" if on_cloud_run else "127.0.0.1", port=port)
+    uvicorn.run(app, host="0.0.0.0" if accounts.ON_CLOUD_RUN else "127.0.0.1", port=port)

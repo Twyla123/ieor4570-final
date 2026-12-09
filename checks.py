@@ -109,9 +109,12 @@ def workouts(plan: WeekPlan) -> list[tuple[str, Workout]]:
 
 
 def sets_in(sets_reps: str) -> int | None:
-    """The number of sets in "3 × 10", or None when the text does not start that way."""
-    match = re.match(r"\s*(\d+)\s*[×xX]", sets_reps)
-    return int(match.group(1)) if match else None
+    """The number of sets in "3 × 10", or None when the text does not start that way,
+    has 0 sets, or says nothing after the × (no reps)."""
+    match = re.match(r"\s*(\d+)\s*[×xX]\s*\S", sets_reps)
+    if match is None or int(match.group(1)) == 0:
+        return None
+    return int(match.group(1))
 
 
 def workout_minutes(workout: Workout) -> int:
@@ -216,7 +219,8 @@ def activity_days(plan: WeekPlan, answers: Answers) -> list[str]:
     """Each of the user's activities is on as many days as the user gave, on the user's days if fixed."""
     problems = []
     planned = [activity for entry in plan.days for activity in entry.activities]
-    counts = Counter(simple_name(activity) for activity in planned)
+    # An activity listed twice on one day is still one day of it.
+    counts = Counter(name for entry in plan.days for name in {simple_name(a) for a in entry.activities})
     chosen = {simple_name(activity) for activity in answers.daysForActivity}
     for activity, wanted in answers.daysForActivity.items():
         if counts[simple_name(activity)] != wanted:

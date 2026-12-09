@@ -30,7 +30,7 @@ Do them in order. A plan takes about 20 to 40 seconds to make.
 ### 3. Come back and build on the saved plan
 
 1. On the saved plan, click **Make a new plan**.
-2. Answer as in task 1, but click **60 min** in step 3. Click **Make my plan**, then **Save this plan**.
+2. Answer as in task 1, but under "How long can each workout be?" click **60 min**. Click **Make my plan**, then **Save this plan**.
 3. Reload the page, then click **Delete my saved plans** and confirm.
 
 **You should see:** the new week keeps the exercises from the saved plan that still fit, and a note under "Why your week looks like this" says what it kept or changed. After the reload, "Your saved plans" lists both plans, newest first. Deleting asks to confirm, removes both plans and returns to the welcome page.
