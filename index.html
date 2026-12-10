@@ -160,8 +160,8 @@
     .add-activity { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
     .add-activity input { flex: 1 1 220px; }
 
-    /* Text boxes: your own activity, the optional answers, and a change to the plan. */
-    .add-activity input, .field input, .field textarea, .change-form input {
+    /* Text boxes: your own activity, the optional answers, a change to the plan, and the gym search. */
+    .add-activity input, .field input, .field textarea, .change-form input, .search-form input {
       min-height: 44px; padding: 10px 14px;
       border: 1.5px solid var(--border); border-radius: var(--button-corner);
       background: #fff; font: inherit; font-size: 15px; font-weight: 400; color: var(--text);
@@ -307,14 +307,22 @@
       place-items: center; background: var(--teal); color: #fff; font-size: 14px;
     }
     .equipment-card[aria-pressed="true"] .check { display: grid; }
-    /* A tag on a card Gemini spotted in the user's photos. It marks the card; it does not select it. */
-    .equipment-card .spotted {
+    /* Tags on a card: what Gemini found in the user's photos and, at the gym, on the web, one above the
+       other. They mark the card; they do not select it. */
+    .equipment-card .spotted-tags {
       position: absolute; top: 8px; left: 8px;
+      display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+    }
+    .equipment-card .spotted {
       padding: 2px 8px; border-radius: 999px;
       background: #fff; border: 1.5px solid var(--teal); color: var(--teal);
       font-size: 12px; font-weight: 600;
     }
     .equipment-card .spotted.maybe { border-style: dashed; border-color: var(--muted-text); color: var(--muted-text); }
+
+    /* The gym search: a text box and its button; in a narrow window the button moves under the box. */
+    .search-form { display: flex; flex-wrap: wrap; gap: 8px; flex: 1 1 320px; }
+    .search-form input { flex: 1 1 200px; min-width: 0; }
 
     .photo-previews { display: flex; flex-wrap: wrap; gap: 8px; margin: -12px 0 4px; }
     .photo-previews img { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border); }
@@ -482,8 +490,8 @@
       .day-name { display: flex; align-items: baseline; gap: 10px; padding-top: 0; }
       .choice-label { width: auto; }
       .offer { flex-direction: column; align-items: stretch; }
-      /* The offer text takes only the height it needs. */
-      .offer > div { flex: none; }
+      /* The offer text and the gym search take only the height they need. */
+      .offer > div, .offer > form { flex: none; }
       .progress li:not([aria-current="step"]) .dot + span { display: none; }
       .equipment-grid { grid-template-columns: 1fr 1fr; }
       /* The day tiles become a list, one day per line. */
@@ -657,6 +665,18 @@
     </div>
     <div class="photo-previews" id="photo-previews" hidden></div>
     <p class="note" id="photo-status" role="status"></p>
+
+    <div class="offer" id="gym-search">
+      <div>
+        <strong>Search the web for your gym</strong>
+        <p>Type its name and city, and Gemini marks the equipment that pages about the gym name. You still click to select.</p>
+      </div>
+      <form class="search-form" id="gym-search-form">
+        <input id="gym-name" type="text" maxlength="120" autocomplete="off" placeholder="Gym name and city" aria-label="Gym name and city">
+        <button class="secondary" type="submit">Search the web</button>
+      </form>
+    </div>
+    <p class="note" id="gym-search-status" role="status"></p>
 
     <div id="equipment-groups"></div>
     <button class="secondary switch-place" id="other-place" type="button" hidden></button>
@@ -1021,6 +1041,16 @@ const photosLeftOut = { Gym: 0, Home: 0 };
 // Goes up when a place's answers are cleared, so a late reply about its old photos is ignored.
 const photoRound = { Gym: 0, Home: 0 };
 
+// The web search for the gym: the gym Gemini found, the listed equipment its pages name (sure) or suggest
+// (notSure), and the pages; the name as the user typed it; whether a search is running; and the last
+// problem. The round goes up with each new search and when the gym's answers are cleared, so a late reply
+// is ignored.
+let foundOnline = { gym: "", sure: [], notSure: [], pages: [] };
+let searchedGym = "";
+let gymSearchRunning = false;
+let gymSearchProblem = "";
+let gymSearchRound = 0;
+
 // The run id of the plan on screen. The server needs it to save that plan or change it.
 let runId = null;
 
@@ -1275,6 +1305,9 @@ function forgetPlace(place) {
   photoProblem[place] = "";
   photosLeftOut[place] = 0;
   photoRound[place] += 1;
+  if (place === "Gym") {
+    forgetGymSearch();
+  }
   for (const day of DAYS) {
     if (answers.week[day].place === place) {
       answers.week[day].place = null;
@@ -1812,6 +1845,7 @@ function renderEquipmentStep() {
   renderPlaceSwitch(places);
   renderEquipmentGroups();
   renderPhotoPreviews();
+  renderGymSearch();
   updateEquipmentChoices();
 }
 
@@ -1873,6 +1907,7 @@ function showPlaceList(place) {
   updateEquipmentChoices();
   renderEquipmentGroups();
   renderPhotoPreviews();
+  renderGymSearch();
 }
 
 // "I'll use bodyweight only" at the place on screen. Turning it on clears that place's selected items.
@@ -1925,7 +1960,7 @@ function makeEquipmentCard(item) {
   check.textContent = "✓";
   card.dataset.name = item.name;
   card.append(photo, name, check);
-  showSpottedTag(card);
+  showSpottedTags(card);
 
   setPressed(card, answers.equipment[shownPlace].includes(item.name));
   card.addEventListener("click", () => {
@@ -1941,19 +1976,35 @@ function makeEquipmentCard(item) {
   return card;
 }
 
-// Put the photo tag on a card, or take it off: "In your photo", "Maybe in your photo" or nothing,
-// by what Gemini spotted in the photos of the place on screen.
-function showSpottedTag(card) {
-  card.querySelector(".spotted")?.remove();
-  const spotted = spottedForPlace[shownPlace];
-  const isSure = spotted.sure.includes(card.dataset.name);
-  if (!isSure && !spotted.notSure.includes(card.dataset.name)) {
+// Put tags on a card, or take them off, by what Gemini found for the place on screen: one tag from its
+// photos and, at the gym, one from the web.
+function showSpottedTags(card) {
+  card.querySelector(".spotted-tags")?.remove();
+  const web = shownPlace === "Gym" ? foundOnline : { sure: [], notSure: [] };
+  const labels = [
+    tagFor(spottedForPlace[shownPlace], card.dataset.name, "In your photo", "Maybe in your photo"),
+    tagFor(web, card.dataset.name, "Found online", "Maybe online"),
+  ].filter((label) => label !== "");
+  if (labels.length === 0) {
     return;
   }
-  const tag = document.createElement("span");
-  tag.className = isSure ? "spotted" : "spotted maybe";
-  tag.textContent = isSure ? "In your photo" : "Maybe in your photo";
-  card.appendChild(tag);
+  const tags = document.createElement("span");
+  tags.className = "spotted-tags";
+  for (const label of labels) {
+    const tag = document.createElement("span");
+    tag.className = label.startsWith("Maybe") ? "spotted maybe" : "spotted";
+    tag.textContent = label;
+    tags.appendChild(tag);
+  }
+  card.appendChild(tags);
+}
+
+// One source's tag for an item: its sure label, its "maybe" label, or "" when it did not find the item.
+function tagFor(found, name, sureLabel, maybeLabel) {
+  if (found.sure.includes(name)) {
+    return sureLabel;
+  }
+  return found.notSure.includes(name) ? maybeLabel : "";
 }
 
 // Keep the photos the user picked for the place on screen, up to MAX_PHOTOS_PER_PLACE, and send them to Gemini.
@@ -1993,7 +2044,7 @@ async function readPhotos(place, added) {
   let failure = "";
   if (opened.length > 0 && round === photoRound[place]) {
     try {
-      reply = await askGeminiAboutPhotos(opened.map((photo) => photo.url));
+      reply = await askGemini("/api/photos", { photos: opened.map((photo) => photo.url) });
     } catch (error) {
       failure = readFailure(opened, error);
     }
@@ -2010,7 +2061,7 @@ async function readPhotos(place, added) {
   photoProblem[place] = [photoProblem[place], unopenedProblem(unopened), failure].filter((text) => text).join(" ");
   if (place === shownPlace) {
     // Change the tags on the cards already on screen, so keyboard focus stays where it is.
-    document.querySelectorAll("#equipment-groups .equipment-card").forEach(showSpottedTag);
+    document.querySelectorAll("#equipment-groups .equipment-card").forEach(showSpottedTags);
   }
   renderPhotoPreviews();
 }
@@ -2053,13 +2104,13 @@ async function shrinkPhoto(file) {
   }
 }
 
-// Send the smaller copies, with the names on the equipment list, and return the server's reply.
-async function askGeminiAboutPhotos(photos) {
+// Send the photos or the gym's name, with the names on the equipment list, and return the server's reply.
+async function askGemini(path, body) {
   const names = EQUIPMENT_GROUPS.flatMap(({ items }) => items.map((item) => item.name));
-  const response = await fetch("/api/photos", {
+  const response = await fetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ photos, names }),
+    body: JSON.stringify({ ...body, names }),
   });
   if (!response.ok) {
     throw new Error(`The server answered with error ${response.status}.`);
@@ -2160,6 +2211,95 @@ function spottedSummary(place) {
     found.push(`is not sure of ${countWithWord(notSure.length, "item")} (marked "Maybe in your photo")`);
   }
   return `Gemini ${found.join(" and ")} ${where}. Nothing is selected for you: click what you can use.`;
+}
+
+// Search the web for the gym the user typed and mark the listed equipment its pages name. A new search
+// replaces the last one's marks.
+async function searchGym(event) {
+  event.preventDefault();
+  if (gymSearchRunning) {
+    return;
+  }
+  const typed = document.getElementById("gym-name").value.trim();
+  forgetGymSearch();
+  if (!typed) {
+    gymSearchProblem = "Type your gym's name and city first.";
+    renderGymSearch();
+    return;
+  }
+  const round = gymSearchRound;
+  searchedGym = typed;
+  gymSearchRunning = true;
+  renderGymSearch();
+  let reply = null;
+  let problem = "";
+  try {
+    reply = await askGemini("/api/gym-search", { gym: typed });
+  } catch (error) {
+    // fetch throws a TypeError when the server cannot be reached at all.
+    const detail = error instanceof TypeError ? "Could not reach the server." : error.message;
+    problem = `Gemini could not search the web. ${detail} Try again, or click the equipment yourself.`;
+  }
+  if (round !== gymSearchRound) {
+    return;
+  }
+  gymSearchRunning = false;
+  gymSearchProblem = problem;
+  if (reply) {
+    foundOnline = { gym: reply.gym, sure: reply.sure, notSure: reply.not_sure, pages: reply.pages };
+  }
+  renderGymSearch();
+}
+
+// Remove the gym's web search: its marks, its line, and any reply still to come.
+function forgetGymSearch() {
+  foundOnline = { gym: "", sure: [], notSure: [], pages: [] };
+  searchedGym = "";
+  gymSearchRunning = false;
+  gymSearchProblem = "";
+  gymSearchRound += 1;
+}
+
+// Show the search box when the gym's list is on screen, with a line on the search, and update the tags.
+function renderGymSearch() {
+  const isGym = shownPlace === "Gym";
+  document.getElementById("gym-search").hidden = !isGym;
+  document.getElementById("gym-search-status").replaceChildren(...(isGym ? gymSearchStatus() : []));
+  document.querySelector("#gym-search-form button").disabled = gymSearchRunning;
+  if (isGym) {
+    // Change the tags on the cards already on screen, so keyboard focus stays where it is.
+    document.querySelectorAll("#equipment-groups .equipment-card").forEach(showSpottedTags);
+  }
+}
+
+// The line under the search box: that Gemini is searching, what it found with links to the pages, or the
+// problem. Returns text and links to put in the line.
+function gymSearchStatus() {
+  if (gymSearchRunning) {
+    return [`Gemini is searching the web for ${searchedGym}…`];
+  }
+  if (!searchedGym) {
+    return [gymSearchProblem];
+  }
+  if (gymSearchProblem) {
+    return [gymSearchProblem];
+  }
+  const { gym, sure, notSure, pages } = foundOnline;
+  if (pages.length === 0) {
+    return [`Gemini found no page about the equipment at ${searchedGym}. Check the name and city, or upload photos.`];
+  }
+  const found = [];
+  if (sure.length > 0) {
+    found.push(`name ${countWithWord(sure.length, "listed item")} (marked "Found online")`);
+  }
+  if (notSure.length > 0) {
+    found.push(`suggest ${countWithWord(notSure.length, "other item")} (marked "Maybe online")`);
+  }
+  const summary = found.length > 0
+    ? `Gemini found ${gym}. The pages ${found.join(" and ")}. Nothing is selected for you: click what you can use.`
+    : `Gemini found ${gym}, but the pages name none of the listed equipment. Upload photos, or click what you can use.`;
+  const links = pages.flatMap((page, index) => [index > 0 ? ", " : "", makeLink(page.url, page.title)]);
+  return [`${summary} Pages: `, ...links, "."];
 }
 
 // The credits under the lists: for each photo, its page on Wikimedia Commons, its author and its license.
@@ -3009,6 +3149,7 @@ document.getElementById("upload-photos").addEventListener("click", () => {
   document.getElementById("photo-input").click();
 });
 document.getElementById("photo-input").addEventListener("change", addPhotos);
+document.getElementById("gym-search-form").addEventListener("submit", searchGym);
 document.getElementById("bodyweight-only").addEventListener("click", toggleBodyweightOnly);
 document.getElementById("other-place").addEventListener("click", () => {
   const button = document.querySelector('#place-switch [aria-pressed="false"]');

@@ -98,6 +98,7 @@ class PlanContext:
     user_id: str = ""  # the signed-in user, whose account a saved plan goes to
     last_saved: dict | None = None  # the user's last saved plan, which the new plan builds on
     plan: WeekPlan | None = None  # the latest draft
+    change: str = ""  # the change the user last asked for, which the critic checks each new draft makes
     must_fix: list[str] = field(default_factory=list)  # what the code checks found that blocks saving
     warnings: list[str] = field(default_factory=list)  # what the code warnings and the critic's judgment found
     critic_note: str = ""  # what the critic did, in one line for the page

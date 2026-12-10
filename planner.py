@@ -2,8 +2,9 @@
 
 1. The planner (Gemini) reads the guides it needs, looks for a fitting program in Liftosaur's free
    library, and writes the week in fixed fields.
-2. The critic checks the draft: 9 code checks first, then a Gemini judgment of the goal and the pain.
-   A draft with problems goes back to the planner with the reasons, at most MAX_REVISIONS times.
+2. The critic checks the draft: 9 code checks first, then a Gemini judgment of the goal, the pain, and
+   any change the user asked for. A draft with problems goes back to the planner with the reasons, at most
+   MAX_REVISIONS times.
 3. The plan is saved only when the user approves: save_plan waits for that approval.
 """
 
@@ -149,9 +150,10 @@ planner = Agent[PlanContext](
 
 CRITIC_RULES = """\
 You review a one-week weight-training plan for one user. Code has already checked the exercises,
-equipment, days, activities, time, leg placement and weights. You judge only two things:
+equipment, days, activities, time, leg placement and weights. You judge only these things:
 1. The plan serves the user's goal.
 2. It respects the user's pain or injury, and the user's note about it if there is one.
+3. If the user asked for a change, the plan makes that change.
 A plan fails an item only if you can name the day and the exercise. Write each problem as one sentence
 that names the day and the exercise and says what to change. If nothing clearly fails, it passes."""
 
@@ -167,10 +169,10 @@ critic = Agent[PlanContext](
 async def review(ctx: PlanContext) -> None:
     """Check the latest draft: the code checks first, then the critic's judgment. Store what it finds in ctx."""
     ctx.must_fix, code_warnings = checks.run_checks(ctx.plan, ctx.answers)
-    request = (
-        "The user's answers:\n" + describe_answers(ctx.answers)
-        + "\n\nThe plan:\n" + ctx.plan.model_dump_json(indent=1)
-    )
+    request = "The user's answers:\n" + describe_answers(ctx.answers)
+    if ctx.change:
+        request += f"\n\nThe user asked for this change: {ctx.change}"
+    request += "\n\nThe plan:\n" + ctx.plan.model_dump_json(indent=1)
     verdict = (await Runner.run(critic, request, context=ctx)).final_output
     ctx.warnings = code_warnings + ([] if verdict.passes else verdict.problems)
 
@@ -197,6 +199,8 @@ async def write_and_check(ctx: PlanContext, request: str) -> None:
         ctx.revisions += 1
         first_reasons = first_reasons or reasons
         feedback = "The critic sent the plan back. Fix these problems and keep the rest:\n- " + "\n- ".join(reasons)
+        if ctx.change:
+            feedback += f"\nKeep the change the user asked for: {ctx.change}"
         conversation = draft.to_input_list() + [{"role": "user", "content": feedback}]
     ctx.critic_note = critic_note(ctx.revisions, first_reasons)
 

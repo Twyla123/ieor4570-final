@@ -3,6 +3,7 @@
 POST /api/plan      the page's answers in; a checked plan out, waiting for the user's decision
 POST /api/decision  "save" approves the waiting save step; a typed change makes the planner rewrite
 POST /api/photos    photos of a place in; the listed equipment Gemini spots in them out
+POST /api/gym-search  a gym's name in; the listed equipment web pages say it has, and the pages, out
 GET /api/me         who is signed in
 GET /api/plans      the signed-in user's saved plans, newest first
 DELETE /api/plans   delete them
@@ -23,6 +24,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 import accounts
+import gym_search
 import photos
 import planner
 from plan import Answers, PlanContext
@@ -32,6 +34,7 @@ PENDING_MINUTES = 60  # how long a plan waits for the user's decision before it 
 FIRST_REQUEST = "Write my plan for this week."
 MAX_PHOTOS = 6  # photos read in one request; the page allows this many for each place
 MAX_PHOTO_CHARACTERS = 1_000_000  # one photo as a data URL; the page's 1024-pixel copy fits well under this
+MAX_GYM_CHARACTERS = 120  # a gym's name and city as typed on the page
 
 app = FastAPI()
 
@@ -61,6 +64,11 @@ class DecisionRequest(BaseModel):
 
 class PhotosRequest(BaseModel):
     photos: list[Annotated[str, Field(max_length=MAX_PHOTO_CHARACTERS)]] = Field(min_length=1, max_length=MAX_PHOTOS)
+    names: list[str] = Field(min_length=1, max_length=60)  # the equipment list on the page
+
+
+class GymSearchRequest(BaseModel):
+    gym: str = Field(max_length=MAX_GYM_CHARACTERS)
     names: list[str] = Field(min_length=1, max_length=60)  # the equipment list on the page
 
 
@@ -168,8 +176,9 @@ async def decide(body: DecisionRequest, request: Request):
     # The plan on screen can no longer be approved: only the rewritten plan, once checked, can be saved.
     entry.paused = None
     entry.ctx.revisions = 0
+    entry.ctx.change = body.change.strip()
     try:
-        await planner.write_and_check(entry.ctx, planner.change_request(entry.ctx, body.change.strip()))
+        await planner.write_and_check(entry.ctx, planner.change_request(entry.ctx, entry.ctx.change))
         entry.paused = await check_and_pause(entry.ctx)
     except Exception as error:
         return error_reply(error)
@@ -186,6 +195,19 @@ async def read_photos(body: PhotosRequest):
     except Exception as error:
         return error_reply(error)
     return {"status": "ok", **spotted.model_dump()}
+
+
+@app.post("/api/gym-search")
+async def search_gym(body: GymSearchRequest):
+    """Which listed equipment web pages say a gym has, and the pages. Nothing is kept."""
+    gym = body.gym.strip()
+    if not gym:
+        return {"status": "error", "message": "Type the gym's name and city."}
+    try:
+        found = await gym_search.search_equipment(gym, body.names)
+    except Exception as error:
+        return error_reply(error)
+    return {"status": "ok", **found}
 
 
 if __name__ == "__main__":
