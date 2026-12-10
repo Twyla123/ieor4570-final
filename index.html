@@ -378,11 +378,12 @@
       position: relative; display: flex; flex-direction: column; gap: 4px;
       min-height: 96px; padding: 10px 8px;
       border: 1.5px solid var(--border); border-radius: 12px; background: #fff;
-      font-size: 13px; line-height: 1.3; overflow-wrap: break-word;
+      font-size: 13px; line-height: 1.3; overflow-wrap: anywhere;
     }
     .tile-day { font-size: 12px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted-text); }
     .tile-focus { font-weight: 700; color: var(--teal); }
-    .tile-activity { display: flex; align-items: center; gap: 4px; }
+    /* A name too long for the tile moves under its picture, and a word too long for a line breaks. */
+    .tile-activity { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
     .tile-activity .icon { font-size: 15px; }
     .day-tile.is-lifting { background: var(--teal-soft); border-color: var(--teal); }
     .day-tile.is-lifting .tile-day { color: var(--teal); }
@@ -2401,11 +2402,15 @@ function updateAboutNext() {
 
 // Build step 5 once: "Nothing hurts", one button for each place that can hurt, and the optional note.
 // "Nothing hurts" and the places exclude each other; several places can be on at once.
+// "Nothing hurts" also empties the note, so a note typed about a pain is not sent with "Nothing hurts".
 function setupPainStep() {
   const container = document.getElementById("pain-chips");
+  const note = document.getElementById("pain-note-input");
   const nothingButton = makeToggleButton("", NOTHING_HURTS, "chip", () => {
     answers.pain.nothingHurts = true;
     answers.pain.places = [];
+    answers.pain.note = "";
+    note.value = "";
     showPainChoices();
   });
   container.appendChild(nothingButton);
@@ -2419,7 +2424,6 @@ function setupPainStep() {
     container.appendChild(button);
   }
 
-  const note = document.getElementById("pain-note-input");
   note.maxLength = MAX_ANSWER_LENGTH;
   note.addEventListener("input", () => {
     answers.pain.note = note.value.trim();
@@ -2478,6 +2482,10 @@ async function requestPlan(url, body, failureText) {
     updatePainNext();
   }
   if (reply === null) {
+    // A change that failed leaves the plan as it was, so it shows again, still savable, above the message.
+    if (url === "/api/decision") {
+      document.getElementById("plan-view").hidden = false;
+    }
     return;
   }
   if (reply.status === "awaiting_approval" || reply.status === "needs_changes") {
@@ -2919,18 +2927,23 @@ function showDecisionStatus(text, needsAttention) {
 }
 
 // "Save this plan": ask the server to save the plan on screen. "Saved" shows only when the server says so.
+// Back is off until the server answers, so the save is not stopped on the page while the server finishes it.
 async function savePlan() {
   const saveButton = document.getElementById("save-plan");
+  const backButton = document.getElementById("back-to-pain");
   saveButton.disabled = true;
+  backButton.disabled = true;
   setChangeAllowed(false);
   document.getElementById("plan-error").hidden = true;
   showDecisionStatus("Saving…", false);
   const body = { run_id: runId, save: true };
   const reply = await sendRequest("/api/decision", body, savePlan, "Your plan could not be saved.");
   setChangeAllowed(true);
+  backButton.disabled = false;
   if (reply === null) {
+    // The reason and "Try again" show at the bottom of the page; this line says it next to the button.
     saveButton.disabled = false;
-    showDecisionStatus("", false);
+    showDecisionStatus("Your plan could not be saved. Click Save this plan to try again.", true);
     return;
   }
   if (reply.status === "saved") {
@@ -3023,7 +3036,8 @@ function setSavedMode(isSaved) {
   document.getElementById("plan-inputs").hidden = isSaved;
 }
 
-// "Delete my saved plans": after the user confirms, delete them all and go back to the welcome.
+// "Delete my saved plans": after the user confirms, delete them all, leave the saved plan's view
+// (so its bar does not show again while a new plan is made) and go back to the welcome.
 // Both buttons on the saved bar are off until the server answers, so the delete is sent once.
 async function deleteSavedPlans() {
   if (!confirm("Delete all your saved plans? This cannot be undone.")) {
@@ -3037,6 +3051,7 @@ async function deleteSavedPlans() {
     return;
   }
   savedPlans = [];
+  setSavedMode(false);
   showStep(WELCOME);
 }
 
@@ -3053,11 +3068,13 @@ function startNewPlan() {
 }
 
 // Start: a returning user sees their latest saved plan first; anyone else sees the welcome.
+// The saved plan opens only while the welcome still shows, so a quick click on Start is not undone.
 async function start() {
   showStep(WELCOME);
   showSignedIn();
   await Promise.all([loadLegHeavyActivities(), loadSavedPlans()]);
-  if (savedPlans.length > 0) {
+  const stillOnWelcome = !document.getElementById(WELCOME).hidden;
+  if (savedPlans.length > 0 && stillOnWelcome) {
     showSavedPlan(0);
   }
 }

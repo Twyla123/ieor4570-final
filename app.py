@@ -14,7 +14,7 @@ DELETE /api/plans   delete them
 import os
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Annotated
 
@@ -181,15 +181,19 @@ async def decide(body: DecisionRequest, request: Request):
         return {"status": "expired", "message": "This plan is no longer waiting. Make a new plan."}
     if body.save:
         return await save(body.run_id, entry)
-    # The plan on screen can no longer be approved: only the rewritten plan, once checked, can be saved.
-    entry.paused = None
-    entry.ctx.revisions = 0
-    entry.ctx.change = body.change.strip()
+    # While the plan is rewritten, the plan on screen cannot be saved. The rewrite works on a copy of the run:
+    # if it fails, the plan on screen and its approval stay as they were, so "Try again" starts from that plan.
+    approved, entry.paused = entry.paused, None
+    # The guides and programs the rewrite reads go on new lists, so a failed rewrite adds nothing to the plan kept.
+    ctx = replace(entry.ctx, change=body.change.strip(), revisions=0,
+                  guides_read=list(entry.ctx.guides_read), programs_read=list(entry.ctx.programs_read))
     try:
-        await planner.write_and_check(entry.ctx, planner.change_request(entry.ctx, entry.ctx.change))
-        entry.paused = await check_and_pause(entry.ctx)
+        await planner.write_and_check(ctx, planner.change_request(ctx, ctx.change))
+        paused = await check_and_pause(ctx)
     except Exception as error:
+        entry.paused = approved
         return error_reply(error)
+    entry.ctx, entry.paused = ctx, paused
     return plan_reply(body.run_id, entry)
 
 

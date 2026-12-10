@@ -65,7 +65,9 @@ def describe_answers(answers: Answers) -> str:
     if pain.places:
         lines.append(f"Pain or injury at: {', '.join(pain.places)}.")
     if pain.note:
-        lines.append(f"About the pain, in the user's words: {pain.note}")
+        # With nothing hurting, the note is about something else, so it is not called a note about pain.
+        label = "About the pain, in the user's words" if pain.places else "A note from the user"
+        lines.append(f"{label}: {pain.note}")
     if about.pastSports:
         lines.append(f"Sports played before: {about.pastSports}")
     if about.recentWeights:
@@ -285,7 +287,9 @@ def page_view(ctx: PlanContext) -> dict:
 # ---------- Saving, only after the user approves ----------
 
 
-@function_tool(needs_approval=True)
+# failure_error_function=None: a failed database write stops the run with an error instead of being passed
+# to the model as text, so the server keeps the plan waiting and the user can click Save again.
+@function_tool(needs_approval=True, failure_error_function=None)
 def save_plan(ctx: RunContextWrapper[PlanContext]) -> str:
     """Save the checked plan to the user's account. The run pauses here until the user approves."""
     run = ctx.context
