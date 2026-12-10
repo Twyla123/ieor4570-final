@@ -5,6 +5,7 @@ POST /api/decision  "save" approves the waiting save step; a typed change makes 
 POST /api/photos    photos of a place in; the listed equipment Gemini spots in them out
 POST /api/gym-search  a gym's name in; the listed equipment web pages say it has, and the pages, out
 GET /api/me         who is signed in
+GET /api/leg-heavy  the activities whose guide says they are hard on the legs
 GET /api/plans      the signed-in user's saved plans, newest first
 DELETE /api/plans   delete them
 """
@@ -24,6 +25,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 import accounts
+import checks
 import gym_search
 import photos
 import planner
@@ -136,6 +138,12 @@ def index():
 def who_is_signed_in(request: Request):
     user = accounts.current_user(request)
     return {"email": user["email"], "signed_in": accounts.ON_CLOUD_RUN}
+
+
+@app.get("/api/leg-heavy")
+def activities_hard_on_the_legs():
+    """The activities whose guide says "Leg load: high", by simple name: the list the leg check uses."""
+    return {"activities": sorted(checks.LEG_HEAVY)}
 
 
 @app.get("/api/plans")

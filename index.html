@@ -1720,8 +1720,22 @@ function describeActivityCounts(daysForActivity) {
   });
 }
 
+// The activities the guides call hard on the legs, by simple name: the list the server's leg check uses.
+let legHeavyActivities = new Set();
+
+// Read that list. A failure leaves it empty, so the page never promises leg rest the plan will not give.
+async function loadLegHeavyActivities() {
+  const reply = await getJson("/api/leg-heavy");
+  legHeavyActivities = new Set(reply ? reply.activities : []);
+}
+
+// Lowercase letters and digits only, the way the server compares names, so "Tennis" matches "tennis".
+function simpleName(name) {
+  return name.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
 // A weekly plan in sentences: which days have weights, the days of each activity,
-// the rest days, and each weight day that comes the day before another activity.
+// the rest days, and each weight day that comes the day before an activity hard on the legs.
 function describeDayPlan(week) {
   const sentences = [];
 
@@ -1741,11 +1755,13 @@ function describeDayPlan(week) {
     sentences.push(`Rest: ${joinWords(rest)}.`);
   }
 
-  // Legs need to be fresh for another activity the next day.
+  // Legs need to be fresh for an activity that is hard on the legs the next day.
   for (const day of liftingDays(week)) {
-    const nextDayActivities = week[dayAfter(day)].activities;
-    if (nextDayActivities.length > 0) {
-      sentences.push(`${DAY_NAMES[day]} is the day before ${joinWords(nextDayActivities)}, so the plan will go easy on legs that day.`);
+    const hardOnLegs = week[dayAfter(day)].activities.filter(
+      (activity) => legHeavyActivities.has(simpleName(activity)),
+    );
+    if (hardOnLegs.length > 0) {
+      sentences.push(`${DAY_NAMES[day]} is the day before ${joinWords(hardOnLegs)}, so the plan will go easy on legs that day.`);
     }
   }
   return sentences;
@@ -3040,7 +3056,7 @@ function startNewPlan() {
 async function start() {
   showStep(WELCOME);
   showSignedIn();
-  await loadSavedPlans();
+  await Promise.all([loadLegHeavyActivities(), loadSavedPlans()]);
   if (savedPlans.length > 0) {
     showSavedPlan(0);
   }
