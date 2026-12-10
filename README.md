@@ -2,7 +2,7 @@
 
 A weekly weight-training plan that fits around the rest of your week. You say where you lift, how many days and how long, what else you do (tennis, running, yoga...), what equipment you have (you can also upload photos, or type your gym's name so Gemini searches the web, and Gemini marks what it finds), your goal and anything that hurts. A planner agent writes the week, a critic checks it with code and a second model and sends it back until it passes, at most twice, and nothing is saved until you click Save. Plans are saved to your account, and your next plan builds on the last one.
 
-**Live site:** https://ieor4570-final-770026520963.us-east1.run.app (sign in with a Columbia Google account)
+**Live site:** https://ieor4570-final-770026520963.us-east1.run.app (sign in with a Columbia Google account). If nobody has used it for a while, the first page can take up to about 40 seconds to load while the server starts.
 
 ## Tasks for the grader
 
